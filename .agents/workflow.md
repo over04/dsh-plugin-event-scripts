@@ -4,7 +4,7 @@
 
 运行 `dsh-plugin-tools --version`。缺少工具时，先询问用户是否允许全局安装。获准后由助手按[安装说明](https://github.com/over04/dsh-plugin-tools#安装)安装，再开始开发；未获准则暂停开发。
 
-按任务查阅[公共开发规范](https://github.com/over04/dsh-plugin-tools/blob/main/docs/plugin-development.md)和[插件开发笔记](development.md)。
+按任务查阅[公共开发规范](https://github.com/over04/dsh-plugin-tools/blob/main/docs/plugin-development.md)和[插件开发文档](development.md)。插件规则只在开发文档对应章节维护。
 
 ## 提交和推送前
 
