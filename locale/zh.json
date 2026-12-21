@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "事件脚本",
+    "description": "创建 TypeScript 工作区，在回车提交、提示词发送前后运行自定义脚本。"
+  }
+}
