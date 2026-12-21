@@ -7,9 +7,9 @@
   --es-mono: var(--ds-font-family-code, ui-monospace, monospace);
   color: var(--dsw-alias-label-primary); font-size: 13px; line-height: 1.5;
 }
-.es-workbench { container: studio / inline-size; height: 100%; min-height: 0; width: 100%; background: var(--es-bg) }
+.es-workbench { container: studio / inline-size; display:flex; flex-direction:column; height:100%; min-height:0; width:100%; background:var(--es-bg) }
 .es-workbench *, .es-modal * { box-sizing: border-box }
-.es-grid { display: grid; height: 100%; overflow: hidden; grid-template-columns: min(var(--es-project-width,190px), 26%) 1px min(var(--es-tree-width,224px),30%) 1px minmax(0,1fr) }
+.es-grid { display: grid; flex:1; min-height:0; overflow: hidden; grid-template-columns: min(var(--es-project-width,190px), 26%) 1px min(var(--es-tree-width,224px),30%) 1px minmax(0,1fr) }
 .es-grid > section { display: flex; min-width: 0; min-height: 0; flex-direction: column; overflow:hidden }
 .es-workbench button, .es-modal button, .es-modal input { appearance: none }
 .es-workbench button:focus-visible, .es-modal button:focus-visible, .es-divider:focus-visible { outline: 2px solid var(--es-accent); outline-offset: -2px }
@@ -135,9 +135,7 @@
 
 /* The drag box includes the inset above controls when the traffic lights move over the panel. */
 [data-platform=darwin] [data-sidebar-collapsed] .es-workbench { --es-clearance:var(--dsh-frame-top-clearance, 0px) }
-[data-platform=darwin] .es-head, [data-platform=darwin] .es-empty-head { height:calc(48px + var(--es-clearance,0px)); padding-top:var(--es-clearance,0px) }
-[data-platform=darwin] .es-empty-head { margin-bottom:-48px; flex:none }
-[data-platform=darwin] .es-tablist { margin-right:32px }
+[data-platform=darwin] .es-empty-head { height:48px; margin-bottom:-48px; flex:none }
 @container studio (max-width:760px) {
   .es-grid { display:flex } .es-grid > section { flex:1 }
   .es-divider, .es-grid:not([data-pane=projects]) .es-projects, .es-grid:not([data-pane=files]) .es-files, .es-grid:not([data-pane=editor]) .es-editor { display:none }
@@ -157,4 +155,57 @@
 @media (pointer:coarse) {
   .es-workbench .es-icon,.es-modal .es-icon { width:36px; height:36px } .es-tab .es-x { width:28px; height:28px }
   :is(.es-file,.es-project) [data-context-menu-trigger] { width:40px; height:40px }
+}
+
+/* Keep motion opt-out local, including the plugin’s portaled dialogs and menus. */
+:is(.es-workbench,.es-modal,.es-menu,[role=presentation]:has(> .es-modal),[role=alert]:has(.es-toast-icon)),
+:is(.es-workbench,.es-modal,.es-menu,[role=presentation]:has(> .es-modal)) :not(.cm-cursorLayer),
+:is(.es-workbench,.es-modal,.es-menu,[role=presentation]:has(> .es-modal)) *::before,
+:is(.es-workbench,.es-modal,.es-menu,[role=presentation]:has(> .es-modal)) *::after { animation:none !important; transition:none !important; scroll-behavior:auto !important }
+.es-toast-icon { display:flex }
+.es-toast-icon[data-level=success], .es-live[data-live=true]::before { color:var(--dsw-alias-state-success-primary) }
+.es-toast-icon[data-level=error] { color:var(--dsw-alias-state-error-primary) }
+.es-modal button.es-delete { background:var(--dsw-alias-state-error-primary); color:var(--dsw-alias-label-primary-foreground) }
+.es-file[data-cut=true] { opacity:.52 }
+.es-files .es-head [data-context-menu-trigger] { margin:0; justify-content:center; width:26px; height:28px }
+.es-nav { display:flex; flex:none; gap:18px; align-items:stretch; height:calc(42px + var(--es-clearance,0px)); padding:var(--es-clearance,0px) 16px 0; border-bottom:1px solid var(--es-line) }
+.es-nav button, .es-log-line, .es-levels button[aria-pressed] { color:var(--es-muted); display:flex; align-items:center; gap:6px; border:none; background:none; font:inherit; padding:0; cursor:pointer; text-align:left; min-width:0 }
+.es-nav button { font-size:14px; padding-inline:3px }
+.es-nav button[aria-pressed=true] { color:var(--dsw-alias-label-primary); font-weight:550; box-shadow:inset 0 -2px var(--es-accent) }
+.es-nav button:hover { color:var(--es-accent) }
+.es-debug { display:flex; flex:1; min-height:0; min-width:0; flex-direction:column; --log-pad:clamp(12px,2.4cqw,28px) }
+.es-debug-head, .es-log-filters, .es-levels { flex:none; padding-inline:var(--log-pad) }
+.es-debug-head { padding-block:16px 12px; gap:6px } .es-debug-head strong { font-size:16px; font-weight:600 }
+.es-spacer { flex:1 }
+.es-live { display:flex; align-items:center; gap:5px; font-size:12px; margin-inline-start:6px; color:var(--es-muted) }
+.es-live::before { content:""; height:6px; width:6px; border-radius:50%; background:currentColor }
+.es-log-filters { flex-wrap:wrap; align-items:stretch } .es-log-filters .es-search { flex:1 1 210px }
+.es-log-filters > span { min-width:0; max-width:21% } .es-log-filters button.es-picker { height:100%; max-width:100%; min-height:32px; justify-content:space-between; font-size:13px; gap:7px }
+.es-log-filters .es-picker svg { flex:none }
+.es-levels { gap:4px; min-height:50px; padding-block:9px; border-bottom:1px solid var(--es-line); flex-wrap:wrap }
+.es-levels button[aria-pressed] { border-radius:var(--dsw-radius-sm); padding:4px 8px; font-size:12px }
+.es-levels span { font-variant-numeric:tabular-nums; font-weight:500 }
+.es-levels button[aria-pressed=true], .es-levels button:hover, .es-log:hover { background:var(--es-tint) }
+.es-levels button[aria-pressed=true] { color:var(--dsw-alias-label-primary); font-weight:600 }
+.es-log-list { margin:0; padding:0; overflow:auto; overscroll-behavior:contain; flex:1; list-style:none }
+.es-log { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; padding:0 var(--log-pad); border-bottom:1px solid var(--es-line) }
+.es-log-line { display:grid; grid-template-columns:90px 40px minmax(80px,16%) minmax(108px,17%) minmax(0,1fr); gap:12px; padding-block:10px; width:100% }
+.es-log-line time, .es-log-event { font:12px/18px var(--es-mono) }
+.es-log-line > span, .es-log-name small { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.es-log-name { font-weight:500 } .es-log-name small { display:block; color:var(--es-muted); font-size:11px; font-weight:400 }
+.es-log-name, .es-log-text { color:var(--dsw-alias-label-primary) }
+.es-log-text { font:13px/20px var(--es-mono) }
+.es-log-actions { gap:2px; padding-left:10px }
+.es-log-detail { grid-column:1/-1; min-width:0; color:var(--es-muted); padding-bottom:12px; overflow-wrap:anywhere; user-select:text; font-size:12px }
+.es-log-detail pre { white-space:pre-wrap; font:13px/1.65 var(--es-mono); margin:6px 0 0; color:var(--dsw-alias-label-primary) }
+.es-level { color:var(--es-accent); background:color-mix(in srgb,currentColor 9%,transparent); border-radius:5px; font-size:11px; font-weight:500; text-align:center; padding-block:2px }
+.es-debug [data-level=error] :is(.es-level,.es-log-text), .es-levels [data-level=error] span { color:var(--dsw-alias-state-error-primary) }
+.es-debug [data-level=warn] .es-level, .es-levels [data-level=warn] span { color:var(--dsw-alias-state-warn-label) }
+@container studio (max-width:800px) {
+  .es-log-filters { gap:6px } .es-log-filters .es-search { flex-basis:100% }
+  .es-log-filters > span { max-width:none; flex:1 } .es-log-filters button.es-picker { width:100%; gap:2px; padding-inline:7px; font-size:12px }
+  .es-log-line { grid-template-columns:88px 36px minmax(0,1fr); gap:5px 8px } .es-log-event { display:none }
+  .es-log-name small { display:none } .es-log-text { grid-column:1/-1 } .es-log-actions { padding:0 }
+  .es-levels { gap:2px } .es-levels button[aria-pressed] { padding-inline:5px; gap:4px }
+  .es-levels .es-reset { font-size:12px; padding-inline:3px }
 }

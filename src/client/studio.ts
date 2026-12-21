@@ -1,5 +1,6 @@
 import type { EditorState } from '@codemirror/state'
-import { catalog, changeResult, file, problem, tree, type Change, type ScriptFile, type Tree, type Workspace } from '../shared/protocol.js'
+import { catalog, changeResult, file, fileResult, problem, tree, type Change, type FileAction, type FileItem, type ScriptFile, type Tree, type Workspace } from '../shared/protocol.js'
+import { parentOf, under } from '../shared/path.js'
 import { call } from './host.js'
 
 export interface Tab extends ScriptFile {
@@ -9,6 +10,9 @@ export interface Tab extends ScriptFile {
   dirty: boolean
   saving: boolean
 }
+export const emptyFilter = {workspace:'', hook:'', event:'', level:'', query:''}
+export type FilePrompt = Extract<FileAction,{kind:'delete'|'new'}>
+export type Clip = FileItem & {kind:'move' | 'copy'}
 export class Project {
   files: Tree = []
   active?: Tab
@@ -39,6 +43,11 @@ export class Studio {
   current = ''
   loading = true
   pane: 'projects' | 'files' | 'editor' = 'projects'
+  debug = false
+  filters = {...emptyFilter}
+  clipboard?: Clip
+  filePrompt?: FilePrompt
+  managing = false
   notice?: { text: string; success: boolean }
   query = ''
   edit?: string
@@ -53,6 +62,12 @@ export class Studio {
   get project() { return this.projects.get(this.current) }
   notify(text: string, success = false) { this.notice = { text, success }; this.publish() }
   fail = (error: unknown) => { if (!this.controller.signal.aborted) this.notify(problem(error)) }
+
+  showDebug(workspace = '', hook = '') {
+    if (workspace) this.filters = {...emptyFilter,workspace,hook}
+    this.debug = true
+    this.publish()
+  }
 
   settings(id?: string, entry?: string) {
     this.edit = id
@@ -106,10 +121,10 @@ export class Studio {
   }
 
   private async reloadClean(project: Project, tab: Tab) {
-    const previous = tab.revision
+    const previous = tab.revision, path = tab.path
     try {
-      const disk = await call({op:'read', id:this.current, path:tab.path}, file, this.controller.signal)
-      if (disk.revision === previous || tab.dirty || tab.saving || tab.revision !== previous) return
+      const disk = await call({op:'read', id:this.current, path}, file, this.controller.signal)
+      if (tab.path !== path || disk.revision === previous || tab.dirty || tab.saving || tab.revision !== previous) return
       const index = project.tabs.indexOf(tab)
       if (index < 0) return
       const updated = { ...tab, ...disk, state: undefined }
@@ -136,6 +151,72 @@ export class Studio {
       }
     }
     this.publish()
+  }
+
+  promptFile(item:FileItem, kind:'file'|'folder'|'delete') {
+    if (this.managing) return
+    this.filePrompt = kind === 'delete' ? {...item,kind} : {kind:'new',id:item.id,
+      directory:kind === 'folder',folder:item.directory ? item.path : parentOf(item.path),name:''}
+    this.publish()
+  }
+
+  clip(item:FileItem, kind:Clip['kind']) {
+    this.clipboard = {...item,kind}
+    this.notify(`${kind === 'move' ? '已剪切' : '已复制'} ${item.path}`, true)
+  }
+
+  paste(item:FileItem) {
+    const clip = this.clipboard
+    if (clip) void this.manage({...clip,to:item.id,folder:item.directory ? item.path : parentOf(item.path)}).catch(this.fail)
+  }
+
+  async manage(action:FileAction) {
+    if (this.managing) return
+    const src = this.projects.get(action.id)
+    const targetId = 'to' in action ? action.to : action.id
+    const removed = action.kind === 'delete' || action.kind === 'move'
+    const affected = removed ? src?.tabs.filter(tab => under(tab.path,action.path)) ?? [] : []
+    if (affected.some(t => t.saving || t.dirty)) throw Error('请先保存改动，再移动或删除')
+    this.managing = true
+    this.publish()
+    try {
+      const result = await call({op:'files',action}, fileResult, this.controller.signal)
+      this.catalog = result.catalog
+      this.changes++
+      this.filePrompt = undefined
+      if (removed) {
+        if (this.clipboard?.id === action.id && under(this.clipboard.path,action.path)) this.clipboard = undefined
+        if (src) {
+          src.opening++
+          src.sequence++
+          src.loading = false
+          src.closed = new Set([...src.closed].filter(p => !under(p,action.path)))
+          if (action.kind === 'move' && result.path && targetId === action.id) {
+            const root = this.catalog.find(ws => ws.id === targetId)!.root
+            for (const tab of affected) {
+              tab.path = result.path + tab.path.slice(action.path.length)
+              tab.state = undefined
+              tab.absolutePath = root.startsWith('/') ? `${root}/${tab.path}` : `${root}\\${tab.path.replaceAll('/','\\')}`
+            }
+          } else {
+            src.tabs = src.tabs.filter(t => !affected.includes(t))
+            if (src.active && affected.includes(src.active)) src.active = src.tabs.at(-1)
+          }
+        }
+      }
+      if (targetId !== this.current) this.choose(targetId)
+      else void this.refresh()
+      const project = this.project
+      if (project && result.path) {
+        project.query = ''
+        for (let p = result.path; p; p = parentOf(p)) project.closed.delete(p)
+        if (action.kind === 'new' && !action.directory) await this.open(result.path)
+        else if (this.pane !== 'editor' || !project.active) this.pane = 'files'
+      }
+      if (!project?.active) this.pane = 'files'
+      if (action.kind === 'move' || action.kind === 'copy') this.notify(`已粘贴到 ${result.path}`,true)
+      else if (action.kind === 'delete') this.notify(`已删除 ${action.path}`,true)
+    } finally { this.managing = false; this.publish() }
   }
 
   activate(path: string, directory: boolean) {
@@ -179,7 +260,7 @@ export class Studio {
   }
 
   async save(tab: Tab) {
-    if (!tab.dirty || tab.saving || !tab.state || !this.project?.tabs.includes(tab)) return
+    if (this.managing || !tab.dirty || tab.saving || !tab.state || !this.project?.tabs.includes(tab)) return
     tab.saving = true
     this.publish()
     const text = tab.state.sliceDoc()

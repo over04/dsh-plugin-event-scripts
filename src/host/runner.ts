@@ -36,7 +36,13 @@ async function run(data: unknown) {
   }
   const { default: handler }: {default: unknown} = await import(pathToFileURL(path).href)
   if (typeof handler !== 'function') throw Error('入口必须 default 导出一个异步函数')
-  const result: unknown = await handler(event, ctx)
+  // Only an exception thrown from inside the handler is a recoverable script failure.
+  let result: unknown
+  try { result = await handler(event, ctx) }
+  catch (error) {
+    parentPort?.postMessage({kind:'exception', text:(error instanceof Error ? error.message : String(error)).slice(0,4096)})
+    return
+  }
   parentPort?.postMessage({ kind:'result', value:event.type === 'prompt.afterSend' ? undefined : result })
 }
 

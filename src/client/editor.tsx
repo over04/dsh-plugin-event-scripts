@@ -22,7 +22,7 @@ const baseName = (path: string) => path.split('/').at(-1)
 // Completion for generated parameters without a running TypeScript language server.
 const notifySignature = '(message: string, holdMs?: number)'
 const members = {
-  ctx: {ui:'界面', log:'宿主日志', workspace:'脚本工作区', hook:'当前 Hook'} satisfies Record<keyof ScriptContext,string>,
+  ctx: {ui:'界面', log:'事件脚本 → 调试', workspace:'脚本工作区', hook:'当前 Hook'} satisfies Record<keyof ScriptContext,string>,
   'ctx.ui': {notify:'顶部通知'},
   'ctx.ui.notify': {info:notifySignature, success:notifySignature, warning:notifySignature, error:notifySignature},
   'ctx.log': {info:'(message: string)', warn:'(message: string)', error:'(message: string)'},
@@ -31,10 +31,10 @@ const members = {
   'ctx.hook': {id:'string', name:'string', entry:'相对路径'},
 }
 function completeContext(context: CompletionContext) {
-  const token = context.matchBefore(/\bctx(?:\.\w+)*\.\w*/)
+  const token = context.matchBefore(/\b(?:ctx|context)(?:\.\w+)*\.\w*/)
   if (!token) return null
   const dot = token.text.lastIndexOf('.')
-  const key = token.text.slice(0,dot)
+  const key = token.text.slice(0,dot).replace(/^context/,'ctx')
   if (!Object.hasOwn(members,key)) return null
   const options = Object.entries(members[key as keyof typeof members]).map(([label,detail]) =>
     ({ label, detail, type:detail.startsWith('(') ? 'function' : 'property' }))
@@ -115,7 +115,7 @@ export function Editor({ studio, scope, menu }: { studio: Studio; scope: PanelSc
           onClick={() => void studio.save(tab)}><ui.IconSaveOutlineRegular size={17}/></ui.Button>
         <FileAction scope={scope} path={tab.absolutePath}/>
       </div>
-      <Source studio={studio} tab={tab}/>
+      <Source key={tab.path} studio={studio} tab={tab}/>
       <div className="es-status"><span>{tab.path}</span><span>{tab.saving ? '保存中…' : tab.dirty ? '未保存' : 'UTF-8'}</span></div>
     </> : <>
     <div className="es-empty-head" data-window-drag/>

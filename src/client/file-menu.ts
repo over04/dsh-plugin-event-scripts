@@ -1,16 +1,16 @@
 import type { HTMLAttributes, ReactNode } from 'react'
-import { file, isEntry, plugin } from '../shared/protocol.js'
+import { file, isEntry, plugin, type FileItem as Item } from '../shared/protocol.js'
+import { parentOf, under } from '../shared/path.js'
 import { call, type PanelScope, type Scope } from './host.js'
 import { React, observable, openEntry, ui } from './native.js'
 import type { Studio } from './studio.js'
 
 // Only explicit conversation actions use a Session; every path is rooted in the captured script project.
 const kind = `${plugin}.file`
-interface Item { id: string; path: string; directory: boolean }
 interface Target { kind: string; value: Item }
 interface Action {
   id: string; label: string; icon?: { key: string; src?: string }; separatorBefore?: boolean
-  disabled?: boolean
+  disabled?: boolean; danger?:boolean
   run?: () => void | Promise<void>; children?: Action[]; failureLabel?: string
 }
 export interface MenuProps {
@@ -148,14 +148,19 @@ function registerSessionActions(ctx: MenuScope, scope: SessionScope, studio: Stu
 export function registerFileMenus(ctx:MenuScope, scope:PanelScope, studio:Studio) {
   const menus = ctx.contextMenus
   ctx.inject(['uiSession','sessions','layout'], session => registerSessionActions(ctx,session,studio))
-  scope.slots.inject('contextMenu.icon', () => scope.slots.register({name:'contextMenu.icon',key:`${kind}.edit`},
-    () => React.createElement(ui.IconEditOutlineRegular)))
+  const icons = {edit:ui.IconEditOutlineRegular, trash:ui.IconTrashOutlineRegular, add:ui.IconPlusOutlineRegular,
+    folder:ui.IconFolderOpenOutlineRegular, debug:ui.IconTerminalOutlineRegular, copy:ui.IconCopyOutlineRegular}
+  for (const [key,Icon] of Object.entries(icons)) {
+    scope.slots.inject('contextMenu.icon', () => scope.slots.register({name:'contextMenu.icon',key:`${kind}.${key}`},
+      () => React.createElement(Icon)))
+  }
   ctx.effect(() => menus.register({ id:'local', target:kind, order:10, resolve(item) {
     const {id, path, directory} = item
     const ws = studio.catalog.find(w => w.id === id)
     if (!ws || !pathOf(studio,item)) return []
     if (!path) return [
       { id:'manage', label:'编辑工作区', icon:{key:`${kind}.edit`}, run:() => studio.settings(id) },
+      { id:'debug', label:'查看工作区日志', icon:{key:`${kind}.debug`}, run:() => studio.showDebug(id) },
       { id:'switch', label:ws.enabled ? '关闭工作区' : '开启工作区', disabled:studio.switching.has(id), run:() => studio.toggleWorkspace(id,!ws.enabled) },
     ]
     const project = studio.project
@@ -164,11 +169,31 @@ export function registerFileMenus(ctx:MenuScope, scope:PanelScope, studio:Studio
       icon:{key:directory ? 'open-in-app.reveal' : `${kind}.edit`},
       run:() => { if (studio.project === project) studio.activate(path,directory) } }]
     if (!directory && isEntry(path)) {
-      actions.push({id:'hook', label:ws.hooks.some(h => h.entry === path) ? '编辑 Hook' : '添加 Hook',
+      const hook = ws.hooks.find(h => h.entry === path)
+      actions.push({id:'hook', label:hook ? '编辑 Hook' : '添加 Hook',
         icon:{key:'reference.addToChat'}, run:() => studio.settings(id,path) })
+      if (hook) actions.push({id:'debug',label:'查看 Hook 日志',icon:{key:`${kind}.debug`},run:() => studio.showDebug(id,hook.id)})
     }
     return actions
   } }), `${plugin}: file menu`)
+  ctx.effect(() => menus.register({id:'manage-files',target:kind,order:12,resolve(item) {
+    if (!pathOf(studio,item)) return []
+    const {clipboard:clip,managing} = studio
+    const folder = item.directory ? item.path : parentOf(item.path)
+    const invalid = clip && clip.id === item.id && ((clip.directory && under(folder,clip.path)) ||
+      (clip.kind === 'move' && parentOf(clip.path) === folder))
+    const actions:Action[] = [
+      {id:'new',label:'新建文件',icon:{key:`${kind}.add`},separatorBefore:true,disabled:managing,run:() => studio.promptFile(item,'file')},
+      {id:'mkdir',label:'新建文件夹',icon:{key:`${kind}.folder`},disabled:managing,run:() => studio.promptFile(item,'folder')},
+    ]
+    if (item.path) actions.push(
+      {id:'cut',label:'剪切',separatorBefore:true,disabled:managing,run:() => studio.clip(item,'move')},
+      {id:'copy',label:'复制',icon:{key:`${kind}.copy`},disabled:managing,run:() => studio.clip(item,'copy')},
+    )
+    actions.push({id:'paste',label:'粘贴',disabled:managing || !clip || invalid,run:() => studio.paste(item)})
+    if (item.path) actions.push({id:'delete',label:'删除',danger:true,disabled:managing,icon:{key:`${kind}.trash`},run:() => studio.promptFile(item,'delete')})
+    return actions
+  }}), `${plugin}: manage files`)
   ctx.effect(() => menus.register({ id:'external', target:kind, order:20, resolve(item,signal) {
     const absolute = pathOf(studio,item)
     return absolute ? external(scope,absolute,item.directory,signal) : []

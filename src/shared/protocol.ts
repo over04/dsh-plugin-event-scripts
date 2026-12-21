@@ -18,11 +18,29 @@ export const events = {
 const id = z.uuid()
 const name = z.string().trim().min(1, '名称不能为空').max(80, '名称最多 80 个字符').regex(/^[^\x00-\x1f]+$/, '名称中不能包含控制字符')
 const event = z.enum(['input.enter', 'prompt.beforeSend', 'prompt.afterSend'])
+export const logLevel = z.enum(['info','warn','error'])
+export const logLimit = 500
+export const logRecord = z.object({
+  seq:z.int().positive(), time:z.number(), level:logLevel, text:z.string().max(4096),
+  workspaceId:id, workspace:name, hookId:id, hook:name, entry:z.string(), event,
+  sessionId:z.string().optional(), source:z.enum(['script','runtime','compile']),
+})
+export type LogRecord = z.infer<typeof logRecord>
+export const logFrame = z.object({reset:z.boolean(), records:z.array(logRecord).max(logLimit)})
 export const filename = z.string().trim().transform(s => s.replace(/\.ts$/i, '')).pipe(
   z.string().max(80, '文件名最多 80 个字符').regex(/^[\p{L}\p{N}_-][\p{L}\p{N}_.-]*$/u, '文件名仅支持文字、数字、下划线、短横线和非首位的点号')
     .refine(s => !/\.(?:d|ts)?$/i.test(s) && !/^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(s), '文件名不可用'))
 export const entryFor = (stem: string) => `src/hooks/${stem}.ts`
 const path = z.string().min(1).max(800)
+const folder = z.string().max(800)
+const item = z.object({ id, path, directory:z.boolean() })
+export type FileItem = z.infer<typeof item>
+const fileAction = z.discriminatedUnion('kind', [
+  z.object({kind:z.literal('new'),id,folder,name:z.string().trim().min(1).max(180),directory:z.boolean()}),
+  item.extend({kind:z.literal('delete')}),
+  item.extend({kind:z.enum(['copy','move']),to:id,folder}),
+])
+export type FileAction = z.infer<typeof fileAction>
 export const isEntry = (value: string) => /\.m?ts$/.test(value) && !/\.d\.m?ts$/i.test(value) && value.split('/').every(validPart)
 const entry = path.refine(isEntry, '请选择工作区内的 TypeScript 脚本')
 const hook = z.object({ id, name, event, enabled: z.boolean(), entry, error: z.string().optional() })
@@ -40,6 +58,8 @@ export const enter = z.object({ type: z.literal('input.enter'), sessionId: z.str
   timestamp: z.number(), text, mode: z.enum(['queue', 'steer']), attachmentCount: z.int().nonnegative() })
 export const command = z.discriminatedUnion('op', [
   z.object({ op: z.literal('list') }),
+  z.object({ op: z.literal('clearLogs') }),
+  z.object({ op: z.literal('files'), action:fileAction }),
   z.object({ op: z.literal('create'), name }),
   z.object({ op: z.literal('rename'), id, name }),
   z.object({ op: z.literal('workspace'), id, enabled: z.boolean() }),
@@ -54,6 +74,8 @@ export const command = z.discriminatedUnion('op', [
   z.object({ op: z.literal('enter'), event: enter }),
 ])
 export type Command = z.input<typeof command>
-export type Change = Exclude<z.output<typeof command>, {op: 'list' | 'tree' | 'read' | 'save' | 'enter'}>
+export type Change = Exclude<z.output<typeof command>, {op: 'list' | 'tree' | 'read' | 'save' | 'enter' | 'clearLogs' | 'files'}>
+export const fileResult = z.object({ catalog, path:path.optional() })
+export const cleared = z.literal(true)
 export const changeResult = z.object({ catalog, id, entry: z.string().optional() })
 export const problem = (error: unknown) => error instanceof Error ? error.message : String(error)

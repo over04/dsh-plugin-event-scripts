@@ -1,23 +1,26 @@
 import { workerTask } from './worker.js'
 import { z } from 'zod'
 import type { ScriptEvent } from '../shared/hooks.js'
-import { enter, notice, problem, type Hook, type Workspace } from '../shared/protocol.js'
+import { enter, logLevel, notice, problem, type Hook, type Workspace } from '../shared/protocol.js'
+import type { DebugLogs } from './logs.js'
 import type { Notifications } from './notifications.js'
 import type { Store } from './store.js'
 
 const returned = z.object({ type: z.literal('prompt.beforeSend'), text: z.string().max(1024 * 1024) })
+class HandlerException extends Error {}
 const message = z.discriminatedUnion('kind', [
+  z.object({ kind:z.literal('exception'), text:z.string().max(4096) }),
   z.object({ kind:z.literal('result'), value:z.unknown() }),
   notice.extend({ kind:z.literal('notify') }),
-  z.object({ kind:z.literal('log'), level:z.enum(['info','warn','error']), text:z.string().max(4096) }),
+  z.object({ kind:z.literal('log'), level:logLevel, text:z.string().max(4096) }),
 ])
 export type Logger = Record<'info' | 'warn' | 'error', (text: string) => void>
 
 export class Runtime {
   private readonly lifetime = new AbortController()
-  constructor(private readonly store: Store, private readonly logger: Logger, readonly notifications: Notifications) {}
+  constructor(private readonly store: Store, private readonly logger: Logger, readonly notifications: Notifications, readonly logs: DebugLogs) {}
 
-  dispose() { this.lifetime.abort(); this.store.dispose(); this.notifications.dispose() }
+  dispose() { this.lifetime.abort(); this.store.dispose(); this.notifications.dispose(); this.logs.dispose() }
   private execute(path: string, ws: Workspace, hook: Hook, event: ScriptEvent, signal: AbortSignal): Promise<unknown> {
     const workspace = {id:ws.id, name:ws.name, root:ws.root}
     return workerTask({ path, event, workspace, hook }, signal, 15, value => {
@@ -25,8 +28,12 @@ export class Runtime {
       if (!parsed.success) throw Error('脚本消息格式错误')
       const msg = parsed.data
       if (msg.kind === 'result') return { result:msg.value }
+      if (msg.kind === 'exception') throw new HandlerException(msg.text)
       if (msg.kind === 'notify') this.notifications.send(event.sessionId, msg)
-      else this.logger[msg.level](`${ws.name} / ${hook.name}: ${msg.text}`)
+      else {
+        this.logs.append(ws, hook, 'script', msg.level, msg.text, event.sessionId)
+        this.logger[msg.level](`${ws.name} / ${hook.name}: ${msg.text}`)
+      }
     })
   }
 
@@ -39,9 +46,9 @@ export class Runtime {
       for (const hook of ws.hooks) {
         if (!hook.enabled || hook.event !== original.type) continue
         if (signal.aborted) return current
-        if (!this.store.active(ws.id, hook.id)) continue
         try {
-          const path = await this.store.resolve(ws.id, hook.entry)
+          const path = await this.store.prepare(ws.id,hook,signal)
+          if (!path || signal.aborted) continue
           const value = await this.execute(path, ws, hook, current, signal)
           if (current.type === 'prompt.afterSend') continue
           if (value === null) return null
@@ -53,7 +60,12 @@ export class Runtime {
             current = { ...current, text: returned.parse(value).text }
           }
         } catch (error) {
-          if (!signal.aborted) this.logger.warn(`${ws.name} / ${hook.name}: ${problem(error)}`)
+          if (!signal.aborted) {
+            const reason = error instanceof z.ZodError ? `返回值不符合 ${hook.event} 约定：${error.issues[0]?.path.join('.') || '应返回事件或 null'}` : problem(error)
+            this.logs.append(ws, hook, 'runtime', 'error', reason, original.sessionId)
+            this.logger.warn(`${ws.name} / ${hook.name}: ${reason}`)
+            if (!(error instanceof HandlerException)) await this.store.disable(ws.id,hook,reason)
+          }
           // A script exception is distinct from a deliberate null. Keep the last valid input.
         }
       }

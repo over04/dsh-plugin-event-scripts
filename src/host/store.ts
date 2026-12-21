@@ -1,10 +1,12 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { lstat, readFile, rename, unlink, writeFile } from 'node:fs/promises'
+import { lstat, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { dshPath } from '@deepseek-ai/dsh-home-paths'
 import { z } from 'zod'
-import { registry, entryFor, events, plugin, type Change, type Hook, type Workspace } from '../shared/protocol.js'
+import { registry, entryFor, events, plugin, type Change, type FileAction, type Hook, type Workspace } from '../shared/protocol.js'
+import { manageFiles } from './file-actions.js'
 import { workerTask } from './worker.js'
+import type { DebugLogs } from './logs.js'
 import { directory, listFiles, maxBytes, readText, resolveFile } from './files.js'
 
 declare const __HOOK_TYPES__: string
@@ -12,6 +14,11 @@ const json = (value: unknown) => JSON.stringify(value, null, 2) + '\n'
 const revision = (text: string) => createHash('sha256').update(text).digest('hex')
 // Fingerprint of the unedited 0.0.1 declaration (normalized to LF).
 const originalTypes = '080909b58588ab51d07cc1f0a1370a49135a21f32fe7a518166388ed96e940fa'
+const checks = z.object({
+  failures:z.array(z.object({id:z.uuid(),error:z.string()})),
+  verified:z.array(z.object({id:z.uuid(),files:z.array(z.object({path:z.string(),version:z.string()}))})),
+})
+type Verification = {entry:string; event:Hook['event']; files:z.infer<typeof checks>['verified'][number]['files']}
 
 function template(event: Hook['event']) {
   const { handler } = events[event]
@@ -34,10 +41,11 @@ export class Store {
   private registry = join(this.root, 'workspaces.json')
   private workspaces: Omit<Workspace, 'root'>[] = []
   private lifetime = new AbortController()
+  private checked = new Map<string,Verification>()
   private queue: Promise<void> = Promise.resolve()
   readonly ready: Promise<void>
 
-  constructor(private warn: (error: unknown) => void, private notify: (text:string) => void) {
+  constructor(private warn: (error: unknown) => void, private notify: (text:string) => void, private logs:DebugLogs) {
     this.ready = this.load()
   }
 
@@ -68,19 +76,23 @@ export class Store {
   private async check(items: Omit<Workspace, 'root'>[], only?: Hook) {
     const jobs = items.filter(ws => ws.enabled).map(ws => ({
       root:join(this.root,'workspaces',ws.id),
-      hooks:ws.hooks.filter(h => h.enabled && (!only || only === h)),
+      hooks:ws.hooks.filter(h => h.enabled && (!only || only === h)).map(h => ({...h,handler:events[h.event].handler})),
     })).filter(job => job.hooks.length)
     if (!jobs.length) return []
-    const schema = z.array(z.object({id:z.uuid(),error:z.string()}))
-    const issues = await workerTask({ compile:jobs }, this.lifetime.signal, 60, value => ({result:schema.parse(value)}))
+    const result = await workerTask({ compile:jobs }, this.lifetime.signal, 60, value => ({result:checks.parse(value)}))
     this.lifetime.signal.throwIfAborted()
-    const errors = new Map(issues.map(issue => [issue.id,issue.error]))
+    const errors = new Map(result.failures.map(issue => [issue.id,issue.error]))
+    const verified = new Map(result.verified.map(item => [item.id,item.files]))
     const failures: string[] = []
     for (const ws of items) for (const hook of ws.hooks) {
+      const files = verified.get(hook.id)
+      if (files) this.checked.set(hook.id,{entry:hook.entry,event:hook.event,files})
       const error = errors.get(hook.id)
       if (!error) continue
+      this.checked.delete(hook.id)
       hook.enabled = false
       hook.error = error.slice(0,1000)
+      this.logs.append(ws, hook, 'compile', 'error', hook.error)
       failures.push(`${ws.name} / ${hook.name}：${hook.error}`)
     }
     return failures
@@ -93,9 +105,53 @@ export class Store {
     this.notify(`${prefix} · ${failures[0]}`)
   }
 
-  active(id: string, hookId: string) {
+  // Validate only changed code, including local imports edited outside the workbench.
+  private async fresh(hook:Hook) {
+    const cached = this.checked.get(hook.id)
+    if (!cached || cached.entry !== hook.entry || cached.event !== hook.event) return false
+    for (const file of cached.files) {
+      const s = await stat(file.path).catch(() => undefined)
+      if ((s ? `${s.size}:${s.mtimeMs}:${s.ctimeMs}` : '') !== file.version) return false
+    }
+    return true
+  }
+
+  private active(id:string, expected:Hook) {
     const ws = this.get(id)
-    return ws.enabled && ws.hooks.some(h => h.id === hookId && h.enabled)
+    return ws.enabled && ws.hooks.some(h => h.id === expected.id && h.enabled && h.entry === expected.entry && h.event === expected.event)
+  }
+
+  async prepare(id:string, hook:Hook, signal:AbortSignal) {
+    if (!this.active(id,hook)) return
+    if (!await this.fresh(hook)) {
+      await this.locked(async () => {
+        if (signal.aborted || !this.active(id,hook) || await this.fresh(hook)) return
+        const next = structuredClone(this.workspaces)
+        const ws = this.get(id,next)
+        const failures = await this.check([ws],ws.hooks.find(h => h.id === hook.id))
+        if (!failures.length) return
+        this.workspaces = next
+        this.report(failures)
+        await replace(this.registry,json(next)).catch(this.warn)
+      })
+    }
+    if (signal.aborted || !this.active(id,hook)) return
+    return this.resolve(id,hook.entry)
+  }
+
+  disable(id:string, hook:Hook, reason:string) {
+    return this.locked(async () => {
+      if (this.lifetime.signal.aborted || !this.active(id,hook)) return
+      const next = structuredClone(this.workspaces)
+      const ws = this.get(id,next)
+      const item = ws.hooks.find(h => h.id === hook.id)!
+      item.enabled = false
+      item.error = reason.slice(0,1000)
+      this.checked.delete(item.id)
+      this.workspaces = next
+      this.notify(`调用失败，已停用 Hook · ${ws.name} / ${item.name}：${item.error}`)
+      await replace(this.registry,json(next)).catch(this.warn)
+    })
   }
 
   list(): Workspace[] { return this.workspaces.map(ws => ({ ...ws, root: join(this.root, 'workspaces', ws.id) })) }
@@ -176,7 +232,7 @@ export class Store {
               delete item.error
               failures = await this.check([ws], item)
             }
-          } else hooks.splice(hooks.indexOf(item), 1)
+          } else { hooks.splice(hooks.indexOf(item), 1); this.checked.delete(item.id) }
         }
       }
       try { await replace(this.registry, json(next)) }
@@ -184,6 +240,21 @@ export class Store {
       this.workspaces = next
       this.report(failures)
       return { id, catalog: this.list(), entry }
+    })
+  }
+
+  files(action:FileAction) {
+    return this.locked(async () => {
+      const next = structuredClone(this.workspaces)
+      const ws = this.get(action.id, next)
+      const target = 'to' in action ? this.get(action.to, next) : ws
+      const root = await this.base(ws.id)
+      const path = await manageFiles(action, root, ws === target ? root : await this.base(target.id), ws, target, async () => {
+        await replace(this.registry, json(next))
+        for (const h of this.get(ws.id).hooks) this.checked.delete(h.id)
+        this.workspaces = next
+      })
+      return {catalog:this.list(), path}
     })
   }
 

@@ -2,7 +2,8 @@ import type { ReactNode } from 'react'
 import { events, filename, isEntry, problem, tree, type Change, type Hook, type Workspace } from '../shared/protocol.js'
 import { call } from './host.js'
 import { React, Picker, Search, ui } from './native.js'
-import type { Studio } from './studio.js'
+import type { FilePrompt, Studio } from './studio.js'
+import { under } from '../shared/path.js'
 
 const choices = Object.entries(events).map(([id, event]) => ({id, label:`${event.label} · ${id}`}))
 const statuses = [{id:'all',label:'全部状态'}, {id:'on',label:'已启用'}, {id:'off',label:'已停用'}]
@@ -70,8 +71,9 @@ function WorkspaceInfo({ws,studio,busy,change}: {ws:Workspace; studio:Studio; bu
   </div>
 }
 
-function HookList({ ws, busy, change, edit, open }: {
+function HookList({ ws, busy, change, edit, open, debug }: {
   ws: Workspace; busy: boolean; change(action: Change): void; edit(view: View): void; open(path: string): void
+  debug(id:string):void
 }) {
   const [query, search] = React.useState('')
   const [status, setStatus] = React.useState('all')
@@ -104,8 +106,8 @@ function HookList({ ws, busy, change, edit, open }: {
         </button>
         <ui.Switch checked={h.enabled} disabled={busy} label={`启用 ${h.name}`} title={h.error ? '重新编译并启用' : h.enabled ? '停用 Hook' : '启用 Hook'}
           onChange={enabled => change({op:'enable', id:ws.id, hookId:h.id, enabled})}/>
-        <Picker more label={`${h.name} 的操作`} options={[{id:'edit',label:'编辑 Hook'}, {id:'unlink',label:'移除绑定',danger:true}]}
-          onChoose={op => edit({kind:op === 'edit' ? 'hook' : 'unlink', hook:h})}/>
+        <Picker more label={`${h.name} 的操作`} options={[{id:'edit',label:'编辑 Hook'}, {id:'debug',label:'查看 Hook 日志'}, {id:'unlink',label:'移除绑定',danger:true}]}
+          onChoose={op => op === 'debug' ? debug(h.id) : edit({kind:op === 'edit' ? 'hook' : 'unlink', hook:h})}/>
       </div>
       {h.error && <div className="es-issue"><ui.IconWarningTriangleOutlineRegular size={14}/><span>{h.error}</span></div>}
     </div>)}
@@ -222,7 +224,7 @@ function WorkspaceDialog({studio,ws}: {studio:Studio; ws?:Workspace}) {
     </form>}
     {main && ws && <>
       <WorkspaceInfo ws={ws} studio={studio} busy={busy} change={change}/>
-      <HookList ws={ws} busy={busy} change={change} edit={edit} open={entry => {
+      <HookList ws={ws} busy={busy} change={change} edit={edit} debug={id => {close(); studio.showDebug(ws.id,id)}} open={entry => {
         close(); studio.choose(ws.id); void studio.open(entry)
       }}/>
     </>}
@@ -236,11 +238,42 @@ function WorkspaceDialog({studio,ws}: {studio:Studio; ws?:Workspace}) {
   </Dialog>
 }
 
+function FileDialog({studio,action}: {studio:Studio; action:FilePrompt}) {
+  const [name,setName] = React.useState('')
+  const [error,setError] = React.useState('')
+  const remove = action.kind === 'delete'
+  const title = (remove ? '删除' : '新建') + (action.directory ? '文件夹' : '文件')
+  const ws = studio.catalog.find(w => w.id === action.id)
+  const bound = remove ? ws?.hooks.filter(h => under(h.entry,action.path)) ?? [] : []
+  const close = () => { if (!studio.managing) { studio.filePrompt=undefined; studio.publish() } }
+  return <Dialog title={title} busy={studio.managing} error={error} close={close}>
+    <form className="es-fields" onSubmit={e => {
+      e.preventDefault()
+      void studio.manage(remove ? action : {...action,name}).catch(error => setError(problem(error)))
+    }}>
+      {remove ? <>
+        <div>确认删除 <strong>{action.path}</strong>{action.directory && ' 及其全部内容'}？</div>
+        {bound.length > 0 && <div className="es-issue">同时移除 {bound.length} 个 Hook 的绑定：{bound.map(h => h.name).join('、')}</div>}
+      </> : <>
+        <label>{action.directory ? '文件夹名称' : '文件名'}<ui.Input data-modal-autofocus value={name} maxLength={180}
+          placeholder={action.directory ? '例如：utils' : '例如：format.ts'} onChange={e => setName(e.target.value)}/></label>
+        <span className="es-muted">{ws?.name}{action.folder && ` / ${action.folder}`}</span>
+      </>}
+      <div className="es-dialog-actions es-row">
+        <ui.Button variant="ghost" type="button" data-modal-autofocus={remove || undefined} disabled={studio.managing} onClick={close}>取消</ui.Button>
+        <ui.Button variant="primary" type="submit" className={remove ? 'es-delete' : undefined} disabled={studio.managing || (!remove && !name.trim())}>
+          {remove ? '删除' : '创建'}</ui.Button>
+      </div>
+    </form>
+  </Dialog>
+}
+
 export function Dialogs({studio}: {studio: Studio}) {
+  if (studio.filePrompt) return <FileDialog studio={studio} action={studio.filePrompt}/>
   if (studio.discard) {
     const tab = studio.discard
     const cancel = () => { studio.discard = undefined; studio.publish() }
-    return <ui.Modal open title="文件有未保存的改动" closeLabel="关闭" tone="warning" onClose={cancel}
+    return <ui.Modal open className="es-modal" title="文件有未保存的改动" closeLabel="关闭" tone="warning" onClose={cancel}
       footer={<><ui.Button variant="outline" onClick={cancel}>继续编辑</ui.Button>
         <ui.Button variant="primary" onClick={() => studio.close(tab, true)}>放弃改动</ui.Button></>}>
       放弃改动后，{tab.path} 将关闭，未保存的内容将丢失。

@@ -17,7 +17,7 @@ async function host(t) {
   let handle
   const ctx = {
     connection: { fetch: { register(route) { handle = route.fetch; return () => { handle = undefined } } } },
-    logger: { warn: message => { warnings.push(message); bus.emit('warn', message) } },
+    logger: { info:()=>{}, error:()=>{}, warn: message => { warnings.push(message); bus.emit('warn', message) } },
     effect: f => clean.push(f()), inject: (_, f) => f(ctx),
     on: (key, f) => { listeners.set(key, f); return () => listeners.delete(key) },
   }
@@ -48,7 +48,7 @@ async function host(t) {
     if (body) await op('save', { path: entry, revision: file.revision, text: `export default async (event: { text: string }) => { ${body} }` })
     return file
   }
-  const notices = () => handle(new Request('http://localhost/api/' + name, {headers:{accept:'text/event-stream'}}))
+  const notices = (query='') => handle(new Request('http://localhost/api/' + name + query, {headers:{accept:'text/event-stream'}}))
   return { id, home, op, add, stop, mount, listeners, warnings, bus, notices }
 }
 
@@ -257,4 +257,69 @@ test('开启工作区时只检查待运行的 Hook，坏脚本逐个关闭且立
   assert.equal((await op('enter',{event:input})).text,'你好!')
   assert.equal((await op('read',{path:good.path})).text.includes('event.text'),true)
   await reader.cancel()
+})
+
+test('调用保护：变更后参数或依赖编译失败、非法返回只停用故障项，内部 throw 保持开启，调试可回看和清空', async t => {
+  const { op, add, notices, stop, mount, warnings } = await host(t)
+  const args = await add(input.type,'args')
+  const file = await add(input.type,'dep')
+  const helper = join(dirname(file.absolutePath),'../utils/common.ts')
+  await writeFile(helper,`export const v: string = 'ok'`)
+  await writeFile(file.absolutePath,`import {v} from '../utils/common.ts'; export default async e => ({...e,text:v})`)
+  await add(input.type,'shape','return 123')
+  await add(input.type,'throws', `throw new TypeError('inside')`)
+  const good = await add(input.type,'good')
+  await writeFile(good.absolutePath, `export default async (event,context) => {context.log.info('hello'); return {...event,text:'done'}}`)
+  stop(); mount()
+  assert.ok((await op('list'))[0].hooks.every(h => h.enabled),JSON.stringify(warnings))
+  await writeFile(args.absolutePath,`export default async (event: string) => null`)
+  await writeFile(helper,`export const v: string = 123`)
+  const reader = (await notices()).body.getReader()
+  await reader.read()
+  assert.equal((await op('enter',{event:input})).text,'done')
+  const [{hooks}] = await op('list')
+  assert.deepEqual(hooks.map(h=>h.enabled),[false,false,false,true,true],JSON.stringify(hooks))
+  assert.match(hooks[0].error,/参数不匹配/)
+  assert.match(hooks[1].error,/common.ts/)
+  assert.match(hooks[2].error,/返回值/)
+  const frame = async reader => JSON.parse(new TextDecoder().decode((await reader.read()).value).slice(6))
+  for (const name of ['args','dep','shape']) {
+    const msg = await frame(reader)
+    assert.equal(msg.level,'error')
+    assert.ok(msg.text.includes(name))
+  }
+  await reader.cancel()
+  const debug = (await notices('?stream=debug')).body.getReader()
+  const {records} = await frame(debug)
+  assert.ok(records.some(r=>r.level==='info' && r.text==='hello' && r.hook==='good' && r.sessionId===input.sessionId))
+  assert.ok(records.some(r=>r.text==='inside' && r.source==='runtime'))
+  assert.equal(records.filter(r=>r.source==='compile').length,2)
+  await op('clearLogs')
+  assert.deepEqual(await frame(debug),{reset:true,records:[]})
+  await debug.cancel()
+  stop(); mount()
+  assert.deepEqual((await op('list'))[0].hooks.map(h=>h.enabled),[false,false,false,true,true])
+})
+
+test('文件操作：新建、同名复制、剪切目录、删除及绑定同步，不接受越界和符号链接', async t => {
+  const {id,op,add} = await host(t)
+  const action = params => op('files',{action:{id,...params}})
+  const file = await add(input.type,'script')
+  await action({kind:'new',folder:'',name:'demo',directory:true})
+  await action({kind:'new',folder:'demo',name:'notes.md',directory:false})
+  await assert.rejects(action({kind:'new',folder:'',name:'src/../../outside.ts',directory:false}))
+  await assert.rejects(action({kind:'new',folder:'../',name:'a.ts',directory:false}))
+  await symlink(dirname(file.absolutePath),join(dirname(file.absolutePath),'../link'))
+  await assert.rejects(action({kind:'new',folder:'src/link',name:'a.ts',directory:false}))
+  const copy = await action({kind:'copy',path:file.path,directory:false,to:id,folder:'src/hooks'})
+  assert.equal(copy.path,'src/hooks/script 副本.ts')
+  assert.equal((await op('read',{path:copy.path})).text,file.text)
+  const move = {kind:'move',path:'src/hooks',directory:true,to:id,folder:'demo'}
+  await assert.rejects(action({...move,folder:move.path}),/子目录/)
+  const result = await action(move)
+  assert.equal(result.catalog[0].hooks[0].entry,'demo/hooks/script.ts')
+  await assert.rejects(op('read',{path:file.path}))
+  const removed = await action({kind:'delete',path:'demo',directory:true})
+  assert.equal(removed.catalog[0].hooks.length,0)
+  assert.ok(!(await op('tree')).some(f => f.path.startsWith('demo')))
 })

@@ -1,6 +1,7 @@
 import { React, ui, Search, FileAction } from './native.js'
 import { useFileRows, type MenuProps } from './file-menu.js'
 import { Editor } from './editor.js'
+import { DebugPanel } from './debug.js'
 import { Dialogs, WorkspaceSwitch } from './dialogs.js'
 import { pref, type Project, type Studio } from './studio.js'
 import type { PanelScope } from './host.js'
@@ -39,6 +40,7 @@ function Files({studio, project, scope, menu}: {studio: Studio; project?: Projec
     return () => { project.scroll = node.scrollTop }
   }, [project])
   const term = project?.query.trim().toLowerCase()
+  const root = project && row({id:studio.current,path:'',directory:true},'文件根目录')
   const items = project?.files.filter(item => term ? !item.directory && item.path.toLowerCase().includes(term) :
     !item.path.split('/').slice(0,-1).some((_, i, names) => project.closed.has(names.slice(0,i+1).join('/')))) ?? []
   return <section className="es-files" aria-label="文件资源管理器">
@@ -46,6 +48,7 @@ function Files({studio, project, scope, menu}: {studio: Studio; project?: Projec
       <button className="es-back" aria-label="返回工作区列表" onClick={() => {studio.pane='projects'; studio.publish()}}><ui.IconChevronLeftOutlineRegular size={18}/></button>
       <strong>文件</strong>
       {project && <>
+        {root?.more}
         {studio.workspace && <FileAction scope={scope} directory path={studio.workspace.root}/>}
         <ui.Button variant="ghost" size="sm" className="es-icon" title="编辑工作区" aria-label="编辑工作区" onClick={() => studio.settings(studio.current)}>
           <ui.IconSettingsOutlineRegular size={16}/></ui.Button>
@@ -54,14 +57,15 @@ function Files({studio, project, scope, menu}: {studio: Studio; project?: Projec
       </>}
     </div>
     {project && <Search label="搜索文件" value={project.query} onChange={v => { project.query=v; studio.publish() }}/>}
-    <div className="es-scroll" ref={list}>
+    <div className="es-scroll" ref={list} {...root?.trigger}>
       {project && items.map(({path,directory}) => {
         const parts = path.split('/')
         const open = !project.closed.has(path)
         const Icon = open ? ui.IconChevronDownOutlineRegular : ui.IconChevronRightOutlineRegular
         const { trigger, more } = row({ id:studio.current, path, directory })
         const indent = term ? 8 : (directory ? 4 : 20) + (parts.length-1)*14
-        return <div key={path} className="es-file" data-selected={path === project.active?.path} {...trigger}>
+        const cut = studio.clipboard?.kind === 'move' && studio.clipboard.id === studio.current && studio.clipboard.path === path
+        return <div key={path} className="es-file" data-cut={cut} data-selected={path === project.active?.path} {...trigger}>
           <button type="button" className="es-file-open" style={{paddingInlineStart:`min(${indent}px, 40%)`}}
             onClick={() => studio.activate(path,directory)} aria-expanded={directory ? open : undefined} title={path}>
             {directory ? <><Icon size={12}/><ui.FileTypeIcon kind="folder" size={15}/></> : <ui.FileTypeIcon path={path} size={16}/>}
@@ -105,24 +109,32 @@ export function Workbench({studio, scope, menu}: {studio: Studio; scope: PanelSc
     void studio.load()
     const regain = () => void studio.load()
     window.addEventListener('focus', regain)
-    return () => window.removeEventListener('focus', regain)
+    window.addEventListener('es:hook-disabled', regain)
+    return () => { window.removeEventListener('focus', regain); window.removeEventListener('es:hook-disabled', regain) }
   }, [studio])
   const notice = studio.notice
   return <div className="es-workbench" onKeyDownCapture={e => {
     const active = studio.project?.active
-    if (active && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+    if (!studio.debug && active && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
       e.preventDefault(); e.stopPropagation(); void studio.save(active)
     }
   }}>
-    <div className="es-grid" data-pane={studio.pane}>
+    <nav className="es-nav" aria-label="事件脚本" data-window-drag>
+      <button type="button" aria-pressed={!studio.debug} onClick={() => {studio.debug=false; studio.publish()}}>
+        <ui.IconCodeOutlineRegular size={16}/>工作台</button>
+      <button type="button" aria-pressed={studio.debug} onClick={() => studio.showDebug()}>
+        <ui.IconTerminalOutlineRegular size={16}/>调试</button>
+    </nav>
+    {studio.debug ? <DebugPanel studio={studio}/> : <div className="es-grid" data-pane={studio.pane}>
       <Projects studio={studio} menu={menu}/>
       <Divider name="es-project-width" label="调整工作区列表宽度" initial={190}/>
       <Files studio={studio} project={studio.project} scope={scope} menu={menu}/>
       <Divider name="es-tree-width" label="调整文件树宽度" initial={224}/>
       <Editor studio={studio} scope={scope} menu={menu}/>
-    </div>
+    </div>}
     <Dialogs studio={studio}/>
-    {notice && <ui.Toast text={notice.text} tone={notice.success ? 'success' : undefined} holdMs={notice.success ? 1400 : 5000}
+    {notice && <ui.Toast key={notice.text} text={notice.text} holdMs={notice.success ? 1400 : 5000}
+      icon={<span className="es-toast-icon" data-level={notice.success ? 'success' : 'error'}>{notice.success ? <ui.IconCheckCircleOutlineRegular/> : <ui.IconWarningTriangleOutlineRegular/>}</span>}
       onDone={() => { if (studio.notice === notice) { studio.notice=undefined; studio.publish() } }}/>}
   </div>
 }

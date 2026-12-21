@@ -62,7 +62,7 @@ export function Picker({ label, value, options, onChoose, filter, wide, more }: 
   const [query, setQuery] = React.useState('')
   const close = () => { setOpen(false); setQuery('') }
   const selected = options.find(i => i.id === value)?.label
-  return <ui.Menu open={open} portal dense autoFocus align={more ? 'end' : 'start'} minWidthFromAnchor={wide}
+  return <ui.Menu open={open} portal dense autoFocus listClassName="es-menu" align={more ? 'end' : 'start'} minWidthFromAnchor={wide}
     selectedId={value} onClose={close} onSelect={item => { close(); onChoose(item) }}
     search={filter ? { label:'搜索事件', clearLabel:'清空搜索', value:query, onChange:setQuery, emptyMessage:'没有匹配的事件' } : undefined}
     items={options.filter(item => `${item.label} ${item.id}`.toLowerCase().includes(query.trim().toLowerCase()))}

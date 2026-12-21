@@ -1,9 +1,8 @@
 import { lstat, mkdir, readFile, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Tree } from '../shared/protocol.js'
-import { validPart } from '../shared/path.js'
+import { editable, validPart } from '../shared/path.js'
 
-const editable = /\.(?:[cm]?[jt]s|tsx|jsx|json|md|txt|ya?ml|css)$/i
 export const maxBytes = 1024 * 1024
 
 export async function directory(path: string, create = false) {

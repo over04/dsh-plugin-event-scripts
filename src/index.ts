@@ -2,6 +2,7 @@ import { endpoint, plugin, problem } from './shared/protocol.js'
 import { listen, type AgentEvents } from './host/agent.js'
 import { Store } from './host/store.js'
 import { Notifications } from './host/notifications.js'
+import { DebugLogs } from './host/logs.js'
 import { Runtime, type Logger } from './host/runtime.js'
 import { route } from './host/api.js'
 
@@ -18,9 +19,10 @@ interface Context extends AgentEvents {
 export function apply(ctx: Context) {
   const warn = (error: unknown) => ctx.logger.warn(`[${name}] ${problem(error)}`)
   const notifications = new Notifications()
-  const store = new Store(warn, text => notifications.failure(text))
+  const logs = new DebugLogs()
+  const store = new Store(warn, text => notifications.failure(text), logs)
   void store.ready.catch(warn)
-  const runtime = new Runtime(store, ctx.logger, notifications)
+  const runtime = new Runtime(store, ctx.logger, notifications, logs)
   ctx.effect(() => {
     const release = listen(ctx, runtime, warn)
     return () => { release(); runtime.dispose() }
