@@ -25,6 +25,13 @@ for (const file of required) {
     fail('DSH002', 'package.json', 'missing or invalid runtime file: ' + String(file))
   }
 }
+for (const workflow of ['bump', 'dev-build', 'pr', 'release']) {
+  const file = '.github/workflows/' + workflow + '.yml'
+  const runtime = load(file).match(/runtime: '([^']+)'/)?.[1].split(',') ?? []
+  for (const path of [...required, './package.json', './package-lock.json']) {
+    if (!runtime.includes(path.slice(2))) fail('DSH002', file, 'missing runtime file: ' + path)
+  }
+}
 const values = [...load(patch).matchAll(/^\s*(?:-\s+)?(id|name):\s*([^\n]+)$/gm)].map((match) => match[2].trim().replace(/^(['"])(.*)\1$/, '$2'))
 if (values.length !== 2 || values.some((value) => value !== name)) fail('DSH003', patch, 'registered id/name must match the package name')
 if (!JSON.parse(load('tsconfig.json')).compilerOptions?.strict) fail('DSH004', 'tsconfig.json', 'enable strict TypeScript')

@@ -10,10 +10,10 @@ export const events = {
 } satisfies Record<ScriptEvent['type'], { label: string; handler: string }>
 
 const id = z.uuid()
-const name = z.string().trim().min(1, '请填写名称').max(80, '名称最多 80 个字符').regex(/^[^\x00-\x1f]+$/, '名称中不能包含控制字符')
+const name = z.string().trim().min(1, '名称不能为空').max(80, '名称最多 80 个字符').regex(/^[^\x00-\x1f]+$/, '名称中不能包含控制字符')
 const event = z.enum(['input.enter', 'prompt.beforeSend', 'prompt.afterSend'])
 export const filename = z.string().trim().transform(s => s.replace(/\.ts$/i, '')).pipe(
-  z.string().max(80, '文件名最多 80 个字符').regex(/^[\p{L}\p{N}_-][\p{L}\p{N}_.-]*$/u, '文件名请使用文字、数字、下划线或短横线')
+  z.string().max(80, '文件名最多 80 个字符').regex(/^[\p{L}\p{N}_-][\p{L}\p{N}_.-]*$/u, '文件名仅支持文字、数字、下划线、短横线和非首位的点号')
     .refine(s => !/\.(?:d|ts)?$/i.test(s) && !/^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(s), '文件名不可用'))
 export const entryFor = (stem: string) => `src/hooks/${stem}.ts`
 const hook = z.object({ id, name, event, enabled: z.boolean(), entry: z.string().refine(p => {

@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "事件脚本",
-    "description": "创建 TypeScript 工作区，在回车提交、提示词发送前后运行自定义脚本。"
+    "title": "DSH 事件脚本",
+    "description": "DSH Web 左侧栏的「事件脚本」支持 TypeScript 脚本编辑、事件绑定和独立启停。"
   }
 }

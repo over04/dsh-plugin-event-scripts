@@ -14,8 +14,8 @@ const valid = (part: string) => !!part && !part.startsWith('.') && part !== 'nod
 function template(event: Hook['event']) {
   const { handler } = events[event]
   return `import type { ${handler} } from 'dsh-event-scripts'\n\nconst handler: ${handler} = async (event) => {\n` +
-    (event === 'prompt.afterSend' ? '  // 提示词已经提交，可以在这里执行异步操作。\n  void event\n'
-      : '  // 修改 event.text 后返回 event，或返回 null 拦截。\n  return event\n') + '}\n\nexport default handler\n'
+    (event === 'prompt.afterSend' ? '  // 提示词已发送，事件只读，返回值不影响已发送的消息。\n  void event\n'
+      : '  // 返回 event 继续处理，返回 null 拦截本次操作。\n  return event\n') + '}\n\nexport default handler\n'
 }
 
 async function directory(path: string, create = false) {
@@ -53,7 +53,7 @@ export class Store {
   list() { return this.workspaces }
   private get(id: string, all = this.workspaces) {
     const item = all.find(w => w.id === id)
-    if (!item) throw Error('工作区不存在，请刷新')
+    if (!item) throw Error('工作区不存在或已移除')
     return item
   }
 
@@ -102,14 +102,14 @@ export class Store {
           const path = await this.resolve(id, entry, true)
           try { await writeFile(path, template(action.event), { flag: 'wx', mode: 0o600 }) }
           catch (error) {
-            if (error instanceof Error && 'code' in error && error.code === 'EEXIST') throw Error('文件已存在，请更换文件名')
+            if (error instanceof Error && 'code' in error && error.code === 'EEXIST') throw Error('文件已存在，入口文件名不能重复')
             throw error
           }
           createdFile = path
           hooks.push({ id: randomUUID(), entry, name: action.name, event: action.event, enabled: true })
         } else {
           const item = hooks.find(h => h.id === action.hookId)
-          if (!item) throw Error('Hook 不存在，请刷新')
+          if (!item) throw Error('Hook 不存在或已移除')
           if (action.op === 'edit') { item.name = action.name; item.event = action.event }
           else if (action.op === 'enable') item.enabled = action.enabled
           else hooks.splice(hooks.indexOf(item), 1)
@@ -165,7 +165,7 @@ export class Store {
   save(id: string, path: string, expected: string, text: string) {
     return this.locked(async () => {
       const current = await this.read(id, path)
-      if (current.revision !== expected) throw Error('文件已被其他编辑器修改。请先复制当前改动，再重新打开文件。')
+      if (current.revision !== expected) throw Error('文件已被其他编辑器修改，本次保存已取消。重新打开前需先备份当前改动。')
       if (Buffer.byteLength(text) > maxBytes) throw Error('文件不能超过 1 MB')
       await replace(current.absolutePath, text)
       return { ...current, text, revision: revision(text) }

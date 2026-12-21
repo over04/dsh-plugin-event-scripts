@@ -32,7 +32,7 @@ function HookList({ ws, busy, change, edit, open }: {
       <Picker more label={`${h.name} 的操作`} options={[{id:'edit',label:'编辑 Hook'}, {id:'unlink',label:'移除绑定',danger:true}]}
         onChoose={op => edit({kind:op === 'edit' ? 'hook' : 'unlink', hook:h})}/>
     </div>)}</div>
-    {!filtered.length && <div className="es-muted">{ws.hooks.length ? '没有符合筛选条件的 Hook' : '还没有 Hook。添加后将自动创建入口文件。'}</div>}
+    {!filtered.length && <div className="es-muted">{ws.hooks.length ? '没有符合筛选条件的 Hook' : '暂无 Hook。添加时自动创建入口文件。'}</div>}
   </div>
 }
 
@@ -77,7 +77,7 @@ function WorkspaceDialog({ studio, ws, close }: {studio: Studio; ws?: Workspace;
       if (mode.kind === 'unlink') await studio.change({op:'unlink', id:ws.id, hookId:mode.hook.id})
       else if (mode.hook) await studio.change({op:'edit', id:ws.id, hookId:mode.hook.id, name:hookName, event})
       else {
-        if (!file.success) throw Error('请填写有效的文件名')
+        if (!file.success) throw Error('文件名无效')
         await rename()
         await studio.change({op:'add', id:ws.id, name:hookName, event, filename:file.data})
       }
@@ -98,13 +98,13 @@ function WorkspaceDialog({ studio, ws, close }: {studio: Studio; ws?: Workspace;
         <label>Hook 名称<ui.Input autoFocus maxLength={80} value={hookName} placeholder="例如：自动整理输入" onChange={e => setHookName(e.target.value)}/></label>
         <div className="es-event">监听事件<Picker label="监听事件" wide filter options={choices} value={event}
           onChoose={id => { if (id === 'input.enter' || id === 'prompt.beforeSend' || id === 'prompt.afterSend') setEvent(id) }}/></div>
-        {existing ? <span className="es-muted">{existing.entry}{existing.event !== event && ' · 切换事件后请同步更新文件中的 Handler 类型。'}</span> :
+        {existing ? <span className="es-muted">{existing.entry}{existing.event !== event && ' · 文件中的 Handler 类型须与新事件匹配。'}</span> :
           <label>文件名<div className="es-filename"><ui.Input value={stem} maxLength={83} spellCheck={false} placeholder="clean-input" onChange={e => setStem(e.target.value)}/>
             {!/\.ts$/i.test(stem) && <span>.ts</span>}</div>
             <code className="es-muted">{file.success ? entryFor(file.data) : stem ? file.error.issues[0]?.message : 'src/hooks/….ts'}</code>
           </label>}
       </>}
-      {mode.kind === 'unlink' && <span>停止监听「{mode.hook.name}」，保留文件 {mode.hook.entry}。</span>}
+      {mode.kind === 'unlink' && <span>移除绑定后，「{mode.hook.name}」停止监听，文件 {mode.hook.entry} 保留。</span>}
     </form>
     {editing && ws && <HookList ws={ws} busy={busy} change={action => void execute(() => studio.change(action))} edit={edit}
       open={path => void execute(async () => { await rename(); close(); studio.choose(ws.id); await studio.open(path) })}/>}
@@ -116,10 +116,10 @@ export function Dialogs({studio}: {studio: Studio}) {
   if (studio.discard) {
     const tab = studio.discard
     const cancel = () => { studio.discard = undefined; studio.publish() }
-    return <ui.Modal open title="关闭未保存的文件？" closeLabel="关闭" tone="warning" onClose={cancel}
+    return <ui.Modal open title="文件有未保存的改动" closeLabel="关闭" tone="warning" onClose={cancel}
       footer={<><ui.Button variant="outline" onClick={cancel}>继续编辑</ui.Button>
         <ui.Button variant="primary" onClick={() => studio.close(tab, true)}>放弃改动</ui.Button></>}>
-      {tab.path} 中未保存的内容将丢失。
+      放弃改动后，{tab.path} 将关闭，未保存的内容将丢失。
     </ui.Modal>
   }
   if (!studio.edit) return null

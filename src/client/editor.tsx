@@ -92,8 +92,8 @@ export function Editor({ studio, scope }: { studio: Studio; scope: PanelScope })
     </> : <div className="es-empty">
       <ui.IconCodeOutlineRegular size={34}/>
       {studio.loading ? '正在载入…' : <>
-        <strong>{project ? '选择文件开始编辑' : '创建第一个脚本工作区'}</strong>
-        <span>{project ? '从文件树打开文件，或在工作区中管理 Hook。' : '每个工作区都是独立的 TypeScript 项目。'}</span>
+        <strong>{project ? '未打开文件' : '暂无脚本工作区'}</strong>
+        <span>{project ? '从文件树打开的文件显示在此处。' : '每个工作区都是独立的 TypeScript 项目。'}</span>
         <ui.Button variant={project ? 'outline' : 'primary'} size="sm" onClick={edit}>{project ? '管理 Hook' : '新建工作区'}</ui.Button>
       </>}
     </div>}
