@@ -5,7 +5,14 @@
       "version": "0.0.1-dev.1",
       "source": "bb49fa029beb1a9644e70890f6c14d5f1da61b59",
       "commit": "f3df41897c31478d60006b09ca7f5b4a2b54793a",
+      "channel": "dev",
       "publishedAt": 1797867921
+    },
+    {
+      "version": "0.0.1-dev.2",
+      "source": "5f817f1745e22ac13fc53b8dceb0fc041ac0c68e",
+      "commit": "52414ebd8f952b4af8aa23ffda83562a7542db01",
+      "publishedAt": 1797869160
     }
   ]
 }
