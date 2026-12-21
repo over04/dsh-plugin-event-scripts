@@ -3,7 +3,7 @@ import { EventEmitter, once } from 'node:events'
 import assert from 'node:assert/strict'
 
 /** Local Messages stream. Hold the first reply until the queue and steer prompts are admitted. */
-export async function fixture() {
+export async function fixture(defaultReply = 'Local response ok') {
   const trace = [], bus = new EventEmitter()
   const first = Promise.withResolvers()
   function record(value) { trace.push(value); bus.emit(value) }
@@ -22,7 +22,7 @@ export async function fixture() {
     const stream = [
       {type:'message_start',message:{id:'local',type:'message',role:'assistant',model:body.model,content:[],usage:{input_tokens:5,output_tokens:0}}},
       {type:'content_block_start',index:0,content_block:{type:'text',text:''}},
-      {type:'content_block_delta',index:0,delta:{type:'text_delta',text:'Local response '+(key ?? 'ok')}},
+      {type:'content_block_delta',index:0,delta:{type:'text_delta',text:key ? 'Local response '+key : defaultReply}},
       {type:'content_block_stop',index:0},
       {type:'message_delta',delta:{stop_reason:'end_turn'},usage:{output_tokens:5}},
       {type:'message_stop'},

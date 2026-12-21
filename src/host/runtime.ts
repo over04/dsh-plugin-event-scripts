@@ -47,7 +47,7 @@ export class Runtime {
         if (!hook.enabled || hook.event !== original.type) continue
         if (signal.aborted) return current
         try {
-          const path = await this.store.prepare(ws.id,hook,signal)
+          const path = await this.store.prepare(ws.id,hook,signal,original.sessionId)
           if (!path || signal.aborted) continue
           const value = await this.execute(path, ws, hook, current, signal)
           if (current.type === 'prompt.afterSend') continue

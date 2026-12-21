@@ -294,6 +294,7 @@ test('调用保护：变更后参数或依赖编译失败、非法返回只停�
   assert.ok(records.some(r=>r.level==='info' && r.text==='hello' && r.hook==='good' && r.sessionId===input.sessionId))
   assert.ok(records.some(r=>r.text==='inside' && r.source==='runtime'))
   assert.equal(records.filter(r=>r.source==='compile').length,2)
+  assert.ok(records.every(r=>r.sessionId===input.sessionId),'调用期间的编译诊断也应关联触发会话')
   await op('clearLogs')
   assert.deepEqual(await frame(debug),{reset:true,records:[]})
   await debug.cancel()

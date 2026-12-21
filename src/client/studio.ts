@@ -2,6 +2,7 @@ import type { EditorState } from '@codemirror/state'
 import { catalog, changeResult, file, fileResult, problem, tree, type Change, type FileAction, type FileItem, type ScriptFile, type Tree, type Workspace } from '../shared/protocol.js'
 import { parentOf, under } from '../shared/path.js'
 import { call } from './host.js'
+import type { Source } from './native.js'
 
 export interface Tab extends ScriptFile {
   state?: EditorState
@@ -10,7 +11,7 @@ export interface Tab extends ScriptFile {
   dirty: boolean
   saving: boolean
 }
-export const emptyFilter = {workspace:'', hook:'', event:'', level:'', query:''}
+export const emptyFilter = {workspace:'', hook:'', event:'', dsh:'', session:'', level:'', query:''}
 export type FilePrompt = Extract<FileAction,{kind:'delete'|'new'}>
 export type Clip = FileItem & {kind:'move' | 'copy'}
 export class Project {
@@ -44,6 +45,7 @@ export class Studio {
   loading = true
   pane: 'projects' | 'files' | 'editor' = 'projects'
   debug = false
+  directory?: {sessions:Source; workspaces:Source}
   filters = {...emptyFilter}
   clipboard?: Clip
   filePrompt?: FilePrompt

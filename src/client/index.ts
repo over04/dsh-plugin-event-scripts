@@ -1,6 +1,6 @@
 import { plugin } from '../shared/protocol.js'
 import { interceptInput, type Client } from './host.js'
-import { bind, React, ui, type Require } from './native.js'
+import { bind, observable, React, ui, type Require } from './native.js'
 import { Studio } from './studio.js'
 import { registerFileMenus, type MenuProps } from './file-menu.js'
 import { Workbench } from './workbench.js'
@@ -37,6 +37,14 @@ window.__ModuleLoader__.load({
             return () => { studio.dispose(); style.remove() }
           }, `${plugin}: workbench`)
           scope.inject(['contextMenus'], menus => registerFileMenus(menus, scope, studio))
+          scope.inject(['sessions','workspaces'], host => host.effect(() => {
+            const sessions = host.sessions.list, workspaces = host.workspaces.list
+            if (observable(sessions) && observable(workspaces)) {
+              studio.directory = {sessions,workspaces}
+              studio.publish()
+            }
+            return () => { studio.directory = undefined; studio.publish() }
+          }, `${plugin}: debug directory`))
           scope.slots.inject('main', () => scope.slots.register({name:'main', key:plugin}, (menu:MenuProps) =>
             React.createElement(Workbench, { studio, scope, menu })))
           scope.slots.inject('sidebar.panellist', () => scope.slots.register({

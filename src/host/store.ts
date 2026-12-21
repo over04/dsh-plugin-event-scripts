@@ -73,7 +73,7 @@ export class Store {
     }
   }
 
-  private async check(items: Omit<Workspace, 'root'>[], only?: Hook) {
+  private async check(items: Omit<Workspace, 'root'>[], only?: Hook, sessionId?:string) {
     const jobs = items.filter(ws => ws.enabled).map(ws => ({
       root:join(this.root,'workspaces',ws.id),
       hooks:ws.hooks.filter(h => h.enabled && (!only || only === h)).map(h => ({...h,handler:events[h.event].handler})),
@@ -92,7 +92,7 @@ export class Store {
       this.checked.delete(hook.id)
       hook.enabled = false
       hook.error = error.slice(0,1000)
-      this.logs.append(ws, hook, 'compile', 'error', hook.error)
+      this.logs.append(ws, hook, 'compile', 'error', hook.error, sessionId)
       failures.push(`${ws.name} / ${hook.name}：${hook.error}`)
     }
     return failures
@@ -121,14 +121,14 @@ export class Store {
     return ws.enabled && ws.hooks.some(h => h.id === expected.id && h.enabled && h.entry === expected.entry && h.event === expected.event)
   }
 
-  async prepare(id:string, hook:Hook, signal:AbortSignal) {
+  async prepare(id:string, hook:Hook, signal:AbortSignal, sessionId:string) {
     if (!this.active(id,hook)) return
     if (!await this.fresh(hook)) {
       await this.locked(async () => {
         if (signal.aborted || !this.active(id,hook) || await this.fresh(hook)) return
         const next = structuredClone(this.workspaces)
         const ws = this.get(id,next)
-        const failures = await this.check([ws],ws.hooks.find(h => h.id === hook.id))
+        const failures = await this.check([ws],ws.hooks.find(h => h.id === hook.id),sessionId)
         if (!failures.length) return
         this.workspaces = next
         this.report(failures)

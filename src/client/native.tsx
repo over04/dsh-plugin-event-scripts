@@ -18,7 +18,7 @@ const slot = (directory: boolean) => `sidebar.right.tab.${directory ? 'files' : 
 export function openEntry(scope: PanelScope, directory: boolean) {
   return scope.slots.entries(slot(directory)).find(e => e.options.id === 'open-in-app')
 }
-interface Source { subscribe(listener: () => void): () => void; getSnapshot(): unknown }
+export interface Source { subscribe(listener: () => void): () => void; getSnapshot(): unknown }
 export function observable(value: unknown): value is Source {
   return !!value && typeof value === 'object' && 'subscribe' in value && typeof value.subscribe === 'function'
     && 'getSnapshot' in value && typeof value.getSnapshot === 'function'

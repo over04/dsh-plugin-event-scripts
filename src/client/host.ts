@@ -31,6 +31,7 @@ export interface Entry {
 }
 export interface PanelScope extends Scope {
   inject(keys:['contextMenus'], ready:(ctx: MenuScope) => void): void
+  inject(keys:['sessions','workspaces'], ready:(ctx: Scope & {sessions:{list:unknown}; workspaces:{list:unknown}}) => void): void
   slots: {
     inject(slot: string, register: () => () => void): (() => void) | undefined
     register<P>(options: {name: string; key?: string; id?: string; order?: number; label?: string}, component: (props: P) => import('react').ReactNode): () => void
