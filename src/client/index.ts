@@ -2,7 +2,9 @@ import { plugin } from '../shared/protocol.js'
 import { interceptInput, type Client } from './host.js'
 import { bind, React, ui, type Require } from './native.js'
 import { Studio } from './studio.js'
+import { registerFileMenus, type MenuProps } from './file-menu.js'
 import { Workbench } from './workbench.js'
+import { ScriptNotices } from './notices.js'
 import css from './style.css'
 
 interface ModuleLoaderContract {
@@ -22,6 +24,10 @@ window.__ModuleLoader__.load({
         ctx.inject(['conversation','sessions'], scope => {
           scope.effect(() => interceptInput(scope), `${plugin}: Enter`)
         })
+        ctx.inject(['slots','sessions'], scope => {
+          scope.slots.inject('shell.overlay', () => scope.slots.register({ name:'shell.overlay', id:`${plugin}.notices` },
+            () => React.createElement(ScriptNotices, { sessions:scope.sessions })))
+        })
         ctx.inject(['slots','locale'], scope => {
           const studio = new Studio()
           scope.effect(() => {
@@ -30,8 +36,9 @@ window.__ModuleLoader__.load({
             document.head.append(style)
             return () => { studio.dispose(); style.remove() }
           }, `${plugin}: workbench`)
-          scope.slots.inject('main', () => scope.slots.register({name:'main', key:plugin}, () =>
-            React.createElement(Workbench, { studio, scope })))
+          scope.inject(['contextMenus'], menus => registerFileMenus(menus, scope, studio))
+          scope.slots.inject('main', () => scope.slots.register({name:'main', key:plugin}, (menu:MenuProps) =>
+            React.createElement(Workbench, { studio, scope, menu })))
           scope.slots.inject('sidebar.panellist', () => scope.slots.register({
             name:'sidebar.panellist', id:plugin, order:12, label:'事件脚本',
           }, ({size}: { size: number }) => React.createElement(ui.IconCodeOutlineRegular, { size })))

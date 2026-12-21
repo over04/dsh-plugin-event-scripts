@@ -2,7 +2,7 @@
   "name": "dsh-plugin-event-scripts",
   "version": "0.0.1",
   "icon": "./docs/icon.svg",
-  "description": "适用于 DSH Web 的 TypeScript 事件脚本插件。",
+  "description": "适用于 DSH Desktop 和 Web 的 TypeScript 事件脚本插件。",
   "type": "module",
   "license": "MIT",
   "main": "./lib/index.js",

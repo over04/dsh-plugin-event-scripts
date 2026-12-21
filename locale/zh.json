@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "DSH 事件脚本",
-    "description": "DSH Web 左侧栏的「事件脚本」支持 TypeScript 脚本编辑、事件绑定和独立启停。"
+    "description": "DSH Desktop 和 Web 左侧栏的「事件脚本」支持 TypeScript 脚本编辑、事件绑定和独立启停。"
   }
 }

@@ -120,6 +120,15 @@ export class Studio {
     this.publish()
   }
 
+  activate(path: string, directory: boolean) {
+    if (!directory) { void this.open(path); return }
+    const project = this.project
+    if (!project) return
+    if (project.closed.has(path)) project.closed.delete(path)
+    else project.closed.add(path)
+    this.publish()
+  }
+
   async open(path: string) {
     const project = this.project
     if (!project) return

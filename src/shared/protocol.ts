@@ -3,6 +3,10 @@ import type { ScriptEvent } from './hooks.js'
 
 export const plugin = 'dsh-plugin-event-scripts'
 export const endpoint = '/api/' + plugin
+export const notice = z.object({ level:z.enum(['info','success','warning','error']), text:z.string().min(1).max(500),
+  holdMs:z.number().min(500).max(10000).optional() })
+export type Notice = z.infer<typeof notice>
+export const delivery = notice.extend({ sessionId:z.string() })
 export const events = {
   'input.enter': { label: '用户输入回车', handler: 'InputEnterHandler' },
   'prompt.beforeSend': { label: '提示词发送前', handler: 'PromptBeforeSendHandler' },
@@ -21,8 +25,9 @@ const hook = z.object({ id, name, event, enabled: z.boolean(), entry: z.string()
   return stem.success && p === entryFor(stem.data)
 }) })
 const workspace = z.object({ id, name, hooks: z.array(hook) })
-export const catalog = z.array(workspace)
-export type Workspace = z.infer<typeof workspace>
+export const registry = z.array(workspace)
+export const catalog = z.array(workspace.extend({ root: z.string() }))
+export type Workspace = z.infer<typeof catalog>[number]
 export type Hook = z.infer<typeof hook>
 const text = z.string().max(1024 * 1024)
 const path = z.string().min(1).max(800)

@@ -1,27 +1,22 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { lstat, mkdir, readFile, readdir, rename, unlink, writeFile } from 'node:fs/promises'
+import { lstat, readFile, rename, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { dshPath } from '@deepseek-ai/dsh-home-paths'
-import { catalog, entryFor, events, plugin, type Change, type Hook, type Workspace, type Tree } from '../shared/protocol.js'
+import { registry, entryFor, events, plugin, type Change, type Hook, type Workspace } from '../shared/protocol.js'
+import { directory, listFiles, maxBytes, readText, resolveFile } from './files.js'
 
 declare const __HOOK_TYPES__: string
 const json = (value: unknown) => JSON.stringify(value, null, 2) + '\n'
 const revision = (text: string) => createHash('sha256').update(text).digest('hex')
-const editable = /\.(?:[cm]?[jt]s|tsx|jsx|json|md|txt|ya?ml|css)$/i
-const maxBytes = 1024 * 1024
-const valid = (part: string) => !!part && !part.startsWith('.') && part !== 'node_modules' && !/[\\:\x00-\x1f]/.test(part)
+// Fingerprint of the unedited 0.0.1 declaration (normalized to LF).
+const originalTypes = '080909b58588ab51d07cc1f0a1370a49135a21f32fe7a518166388ed96e940fa'
 
 function template(event: Hook['event']) {
   const { handler } = events[event]
-  return `import type { ${handler} } from 'dsh-event-scripts'\n\nconst handler: ${handler} = async (event) => {\n` +
+  return `import type { ${handler} } from 'dsh-event-scripts'\n\nconst handler: ${handler} = async (event, ctx) => {\n` +
+    "  // ctx.ui.notify.info('已触发 ' + ctx.hook.name)\n" +
     (event === 'prompt.afterSend' ? '  // 提示词已发送，事件只读，返回值不影响已发送的消息。\n  void event\n'
       : '  // 返回 event 继续处理，返回 null 拦截本次操作。\n  return event\n') + '}\n\nexport default handler\n'
-}
-
-async function directory(path: string, create = false) {
-  if (create) await mkdir(path, { recursive: true, mode: 0o700 })
-  if (!(await lstat(path)).isDirectory()) throw Error('工作区目录无效，不支持符号链接')
-  return path
 }
 
 async function replace(path: string, data: string) {
@@ -35,22 +30,30 @@ async function replace(path: string, data: string) {
 export class Store {
   private root = dshPath('data', plugin)
   private registry = join(this.root, 'workspaces.json')
-  private workspaces: Workspace[] = []
+  private workspaces: Omit<Workspace, 'root'>[] = []
   private queue: Promise<void> = Promise.resolve()
-  readonly ready = this.load()
+  readonly ready: Promise<void>
 
-  private async load() {
+  constructor(warn: (error: unknown) => void) { this.ready = this.load(warn) }
+
+  private async load(warn: (error: unknown) => void) {
     await directory(this.root, true)
     await directory(join(this.root, 'workspaces'), true)
     try {
       if (!(await lstat(this.registry)).isFile()) throw Error('工作区索引无效')
-      this.workspaces = catalog.parse(JSON.parse(await readFile(this.registry, 'utf8')))
+      this.workspaces = registry.parse(JSON.parse(await readFile(this.registry, 'utf8')))
     } catch (error) {
       if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) throw error
     }
+    for (const ws of this.workspaces) {
+      try {
+        const types = await this.read(ws.id, 'dsh-event-scripts.d.ts')
+        if (revision(types.text.replaceAll('\r\n','\n')) === originalTypes) await replace(types.absolutePath, __HOOK_TYPES__)
+      } catch (error) { warn(error) }
+    }
   }
 
-  list() { return this.workspaces }
+  list(): Workspace[] { return this.workspaces.map(ws => ({ ...ws, root: join(this.root, 'workspaces', ws.id) })) }
   private get(id: string, all = this.workspaces) {
     const item = all.find(w => w.id === id)
     if (!item) throw Error('工作区不存在或已移除')
@@ -118,47 +121,23 @@ export class Store {
       try { await replace(this.registry, json(next)) }
       catch (error) { if (createdFile) await unlink(createdFile).catch(() => {}); throw error }
       this.workspaces = next
-      return { id, catalog: next, entry }
+      return { id, catalog: this.list(), entry }
     })
   }
 
   async tree(id: string) {
     this.get(id)
-    const result: Tree = []
-    const visit = async (dir: string, prefix: string) => {
-      const items = await readdir(dir, { withFileTypes: true })
-      items.sort((a,b) => Number(b.isDirectory()) - Number(a.isDirectory()) || a.name.localeCompare(b.name))
-      for (const item of items) {
-        if (!valid(item.name) || item.isSymbolicLink()) continue
-        const path = prefix + item.name
-        if (result.length >= 3000) throw Error('项目文件过多，最多显示 3000 个条目')
-        if (item.isDirectory()) {
-          result.push({ path, directory: true })
-          await visit(await directory(join(dir, item.name)), path + '/')
-        } else if (item.isFile() && editable.test(path)) result.push({ path, directory: false })
-      }
-    }
-    await visit(await this.base(id), '')
-    return result
+    return listFiles(await this.base(id))
   }
 
   async resolve(id: string, path: string, creating = false) {
     this.get(id)
-    const parts = path.split('/')
-    if (!editable.test(path) || !parts.every(valid)) throw Error('无效的工作区路径')
-    let dir = await this.base(id)
-    for (const name of parts.slice(0,-1)) dir = await directory(join(dir, name), creating)
-    const absolute = join(dir, parts[parts.length - 1])
-    if (!creating) {
-      const info = await lstat(absolute)
-      if (!info.isFile() || info.nlink !== 1 || info.size > maxBytes) throw Error('仅支持 1 MB 以内的常规文本文件')
-    }
-    return absolute
+    return resolveFile(await this.base(id), path, creating)
   }
 
   async read(id: string, path: string) {
     const absolutePath = await this.resolve(id, path)
-    const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(await readFile(absolutePath))
+    const text = await readText(absolutePath)
     return { path, absolutePath, text, revision: revision(text) }
   }
 

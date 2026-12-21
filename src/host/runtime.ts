@@ -1,20 +1,29 @@
 import { Worker } from 'node:worker_threads'
 import { z } from 'zod'
 import type { ScriptEvent } from '../shared/hooks.js'
-import { enter, problem } from '../shared/protocol.js'
+import { enter, notice, problem, type Hook, type Workspace } from '../shared/protocol.js'
+import { Notifications } from './notifications.js'
 import type { Store } from './store.js'
 
 const returned = z.object({ type: z.literal('prompt.beforeSend'), text: z.string().max(1024 * 1024) })
+const message = z.discriminatedUnion('kind', [
+  z.object({ kind:z.literal('result'), value:z.unknown() }),
+  notice.extend({ kind:z.literal('notify') }),
+  z.object({ kind:z.literal('log'), level:z.enum(['info','warn','error']), text:z.string().max(4096) }),
+])
+export type Logger = Record<'info' | 'warn' | 'error', (text: string) => void>
 
 export class Runtime {
   private readonly lifetime = new AbortController()
-  constructor(private readonly store: Store, private readonly warn: (text: string) => void) {}
+  readonly notifications = new Notifications()
+  constructor(private readonly store: Store, private readonly logger: Logger) {}
 
-  dispose() { this.lifetime.abort() }
-  private execute(path: string, event: ScriptEvent, signal: AbortSignal): Promise<unknown> {
+  dispose() { this.lifetime.abort(); this.notifications.dispose() }
+  private execute(path: string, ws: Workspace, hook: Hook, event: ScriptEvent, signal: AbortSignal): Promise<unknown> {
     return new Promise((resolve, reject) => {
       signal.throwIfAborted()
-      const worker = new Worker(new URL('./runner.js', import.meta.url), { workerData: { path, event }, execArgv: [] })
+      const workspace = {id:ws.id, name:ws.name, root:ws.root}
+      const worker = new Worker(new URL('./runner.js', import.meta.url), { workerData: { path, event, workspace, hook }, execArgv: [] })
       const timeout = setTimeout(() => finish(Error('执行超过 15 秒')), 15000)
       const stop = () => finish(signal.reason)
       let settled = false
@@ -28,7 +37,15 @@ export class Runtime {
         else resolve(value)
       }
       signal.addEventListener('abort', stop, { once: true })
-      worker.once('message', (value: unknown) => finish(undefined, value))
+      worker.on('message', (value: unknown) => {
+        if (settled) return
+        const parsed = message.safeParse(value)
+        if (!parsed.success) return finish(Error('脚本消息格式错误'))
+        const msg = parsed.data
+        if (msg.kind === 'result') finish(undefined, msg.value)
+        else if (msg.kind === 'notify') this.notifications.send(event.sessionId, msg)
+        else this.logger[msg.level](`${ws.name} / ${hook.name}: ${msg.text}`)
+      })
       worker.once('error', error => finish(error))
       worker.once('exit', code => finish(Error(`脚本提前退出 (${code})`)))
     })
@@ -44,7 +61,7 @@ export class Runtime {
         if (signal.aborted) return current
         try {
           const path = await this.store.resolve(ws.id, hook.entry)
-          const value = await this.execute(path, current, signal)
+          const value = await this.execute(path, ws, hook, current, signal)
           if (current.type === 'prompt.afterSend') continue
           if (value === null) return null
           // Session identity, attachment handles and message provenance stay with DSH.
@@ -55,7 +72,7 @@ export class Runtime {
             current = { ...current, text: returned.parse(value).text }
           }
         } catch (error) {
-          if (!signal.aborted) this.warn(`${ws.name} / ${hook.name}: ${problem(error)}`)
+          if (!signal.aborted) this.logger.warn(`${ws.name} / ${hook.name}: ${problem(error)}`)
           // A script exception is distinct from a deliberate null. Keep the last valid input.
         }
       }

@@ -1,10 +1,15 @@
 import type { ZodType } from 'zod'
+import type { MenuScope } from './file-menu.js'
 import { endpoint, enter, plugin, type Command } from '../shared/protocol.js'
 
-export async function call<T>(action: Command, schema: ZodType<T>, signal?: AbortSignal): Promise<T> {
+export function endpointUrl() {
   const url = new URL(endpoint.slice(1), document.baseURI)
   if (url.origin !== location.origin) throw Error('无效的 DSH 服务地址')
-  const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+  return url
+}
+
+export async function call<T>(action: Command, schema: ZodType<T>, signal?: AbortSignal): Promise<T> {
+  const response = await fetch(endpointUrl(), { method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(action), signal, credentials: 'same-origin', redirect: 'error' })
   const body: unknown = await response.json()
   if (!response.ok) throw Error(body && typeof body === 'object' && 'error' in body && typeof body.error === 'string'
@@ -25,15 +30,17 @@ export interface Entry {
   component: unknown; options: { id?: string }; inject?: () => Record<string, unknown>; locale?: string
 }
 export interface PanelScope extends Scope {
+  inject(keys:['contextMenus'], ready:(ctx: MenuScope) => void): void
   slots: {
     inject(slot: string, register: () => () => void): (() => void) | undefined
     register<P>(options: {name: string; key?: string; id?: string; order?: number; label?: string}, component: (props: P) => import('react').ReactNode): () => void
     entries(name: string): readonly Entry[]
     subscribe(name: string, change: () => void): () => void
   }
-  locale: { bind(namespace: string): unknown }
+  locale: { bind(namespace: string): (key:string) => string }
 }
 export interface Client {
+  inject(keys: ['slots','sessions'], ready: (ctx: Pick<PanelScope,'slots'> & Pick<Composer,'sessions'>) => void): void
   inject(keys: ['conversation','sessions'], ready: (ctx: Composer & Scope) => void): void
   inject(keys: ['slots','locale'], ready: (ctx: PanelScope) => void): void
 }

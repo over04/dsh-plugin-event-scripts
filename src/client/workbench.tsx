@@ -1,4 +1,5 @@
-import { React, ui, Search, Picker } from './native.js'
+import { React, ui, Search, Picker, FileAction } from './native.js'
+import { useFileRows, type MenuProps } from './file-menu.js'
 import { Editor } from './editor.js'
 import { Dialogs } from './dialogs.js'
 import { pref, type Project, type Studio } from './studio.js'
@@ -8,7 +9,7 @@ function Projects({studio}: {studio: Studio}) {
   const filtered = studio.catalog.filter(w => w.name.toLowerCase().includes(studio.query.trim().toLowerCase()))
   const edit = (id: string) => { studio.edit = id; studio.publish() }
   return <section className="es-projects" aria-label="工作区">
-    <div className="es-head"><strong>工作区</strong>
+    <div className="es-head" data-window-drag><strong>工作区</strong>
       <ui.Button className="es-icon" variant="ghost" size="sm" title="创建工作区" aria-label="创建工作区" onClick={() => edit('new')}>
         <ui.IconPlusOutlineRegular size={17}/></ui.Button></div>
     <Search label="搜索工作区" value={studio.query} onChange={v => { studio.query=v; studio.publish() }}/>
@@ -22,7 +23,8 @@ function Projects({studio}: {studio: Studio}) {
   </section>
 }
 
-function Files({studio, project}: {studio: Studio; project?: Project}) {
+function Files({studio, project, scope, menu}: {studio: Studio; project?: Project; scope: PanelScope; menu: MenuProps}) {
+  const row = useFileRows(menu)
   const list = React.useRef<HTMLDivElement>(null)
   React.useLayoutEffect(() => {
     const node = list.current
@@ -34,10 +36,11 @@ function Files({studio, project}: {studio: Studio; project?: Project}) {
   const items = project?.files.filter(item => term ? !item.directory && item.path.toLowerCase().includes(term) :
     !item.path.split('/').slice(0,-1).some((_, i, names) => project.closed.has(names.slice(0,i+1).join('/')))) ?? []
   return <section className="es-files" aria-label="文件资源管理器">
-    <div className="es-head">
+    <div className="es-head" data-window-drag>
       <button className="es-back" aria-label="返回工作区列表" onClick={() => {studio.pane='projects'; studio.publish()}}><ui.IconChevronLeftOutlineRegular size={18}/></button>
       <strong>文件</strong>
       {project && <>
+        {studio.workspace && <FileAction scope={scope} directory path={studio.workspace.root}/>}
         <ui.Button variant="ghost" size="sm" className="es-icon" title="编辑工作区" aria-label="编辑工作区" onClick={() => {studio.edit=studio.current; studio.publish()}}>
           <ui.IconSettingsOutlineRegular size={16}/></ui.Button>
         <ui.Button variant="ghost" size="sm" className="es-icon" title="刷新文件树" aria-label="刷新文件树" disabled={project.loading} onClick={() => void studio.refresh()}>
@@ -50,15 +53,16 @@ function Files({studio, project}: {studio: Studio; project?: Project}) {
         const parts = path.split('/')
         const open = !project.closed.has(path)
         const Icon = open ? ui.IconChevronDownOutlineRegular : ui.IconChevronRightOutlineRegular
-        return <button type="button" key={path} className="es-file" data-selected={path === project.active?.path}
-          style={{paddingInlineStart:term ? 8 : (directory ? 4 : 20) + (parts.length-1)*14}}
-          onClick={() => {
-            if (directory) { if (open) project.closed.add(path); else project.closed.delete(path); studio.publish() }
-            else void studio.open(path)
-          }} aria-expanded={directory ? open : undefined} title={path}>
-          {directory ? <><Icon size={12}/><ui.FileTypeIcon kind="folder" size={15}/></> : <ui.FileTypeIcon path={path} size={16}/>}
-          <span>{term ? path : parts.at(-1)}</span>
-        </button>
+        const { trigger, more } = row({ id:studio.current, path, directory })
+        const indent = term ? 8 : (directory ? 4 : 20) + (parts.length-1)*14
+        return <div key={path} className="es-file" data-selected={path === project.active?.path} {...trigger}>
+          <button type="button" className="es-file-open" style={{paddingInlineStart:`min(${indent}px, 40%)`}}
+            onClick={() => studio.activate(path,directory)} aria-expanded={directory ? open : undefined} title={path}>
+            {directory ? <><Icon size={12}/><ui.FileTypeIcon kind="folder" size={15}/></> : <ui.FileTypeIcon path={path} size={16}/>}
+            <span>{term ? path : parts.at(-1)}</span>
+          </button>
+          {more}
+        </div>
       })}
       {project && !items.length && <div className="es-note">{project.loading ? '正在载入…' : '没有匹配的文件'}</div>}
     </div>
@@ -74,7 +78,7 @@ function Divider({name, label, initial}: {name: string; label: string; initial: 
     return width
   }
   React.useLayoutEffect(() => { resize(Number(pref(name)) || initial) }, [name, initial])
-  return <div ref={ref} className="es-divider" role="separator" aria-orientation="vertical" aria-label={label} tabIndex={0}
+  return <div ref={ref} className="es-divider" data-window-drag-exclude role="separator" aria-orientation="vertical" aria-label={label} tabIndex={0}
     onKeyDown={e => {
       if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
         const width = e.currentTarget.previousElementSibling?.clientWidth ?? initial
@@ -89,7 +93,7 @@ function Divider({name, label, initial}: {name: string; label: string; initial: 
     onDoubleClick={() => pref(name,String(resize(initial)))}/>
 }
 
-export function Workbench({studio, scope}: {studio: Studio; scope: PanelScope}) {
+export function Workbench({studio, scope, menu}: {studio: Studio; scope: PanelScope; menu: MenuProps}) {
   React.useSyncExternalStore(studio.subscribe, studio.snapshot)
   React.useEffect(() => {
     void studio.load()
@@ -107,7 +111,7 @@ export function Workbench({studio, scope}: {studio: Studio; scope: PanelScope}) 
     <div className="es-grid" data-pane={studio.pane}>
       <Projects studio={studio}/>
       <Divider name="es-project-width" label="调整工作区列表宽度" initial={190}/>
-      <Files studio={studio} project={studio.project}/>
+      <Files studio={studio} project={studio.project} scope={scope} menu={menu}/>
       <Divider name="es-tree-width" label="调整文件树宽度" initial={224}/>
       <Editor studio={studio} scope={scope}/>
     </div>

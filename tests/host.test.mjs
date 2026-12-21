@@ -48,7 +48,8 @@ async function host(t) {
     if (body) await op('save', { path: entry, revision: file.revision, text: `export default async (event: { text: string }) => { ${body} }` })
     return file
   }
-  return { id, home, op, add, stop, mount, listeners, warnings, bus }
+  const notices = () => handle(new Request('http://localhost/api/' + name, {headers:{accept:'text/event-stream'}}))
+  return { id, home, op, add, stop, mount, listeners, warnings, bus, notices }
 }
 
 const input = { type: 'input.enter', sessionId: 'session-1', text: '你好', timestamp: 1, mode: 'queue', attachmentCount: 0 }
@@ -60,6 +61,29 @@ test('三类生成的入口共用工作区 SDK，能在标准 TS 项目中独立
   const project = dirname(dirname(dirname(absolutePath)))
   const tsc = fileURLToPath(new URL('../node_modules/typescript/bin/tsc',import.meta.url))
   execFileSync(process.execPath,[tsc,'--noEmit','--project',project], {cwd:project, stdio:'inherit'})
+})
+
+test('ctx 可以读取脚本工作区、记录日志和发送通知，返回值仍能拦截输入', async t => {
+  const { id, op, add, notices, warnings, stop } = await host(t)
+  const entry = await add('input.enter','notice')
+  assert.match(entry.text, /async \(event, ctx\)/)
+  await op('save', {path:entry.path, revision:entry.revision, text:`
+    export default async (event, ctx) => {
+      const { files, root } = ctx.workspace
+      const project = JSON.parse(await files.readText('package.json'))
+      if (!root.endsWith(ctx.workspace.id) || !(await files.list()).some(f => f.path === ctx.hook.entry)) throw Error('workspace')
+      ctx.log.warn(project.name)
+      ctx.ui.notify.warning(ctx.hook.name + ':' + event.text, 1250)
+      return null
+    }` })
+  const reader = (await notices()).body.getReader()
+  await reader.read() // initial SSE comment
+  assert.equal(await op('enter',{event:input}),null)
+  assert.match(warnings[0],new RegExp('演示项目 / notice: events-' + id))
+  stop()
+  const frame = new TextDecoder().decode((await reader.read()).value)
+  assert.deepEqual(JSON.parse(frame.slice('data: '.length)),{level:'warning',text:'notice:你好',holdMs:1250,sessionId:input.sessionId})
+  assert.ok((await reader.read()).done)
 })
 
 test('项目持久化、入口模板、安全路径、冲突与解绑保留文件', async t => {

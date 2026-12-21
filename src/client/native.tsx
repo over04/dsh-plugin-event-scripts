@@ -14,27 +14,33 @@ export function bind(require: Require) {
   catch { ui = require('@deepseek-ai/dsh-client-ui-primitives/client') }
 }
 
-const actions = 'sidebar.right.tab.document.actions'
-interface Source { subscribe(listener: () => void): () => void; getSnapshot(): boolean | null }
-function observable(value: unknown): value is Source {
+const slot = (directory: boolean) => `sidebar.right.tab.${directory ? 'files' : 'document'}.actions`
+export function openEntry(scope: PanelScope, directory: boolean) {
+  return scope.slots.entries(slot(directory)).find(e => e.options.id === 'open-in-app')
+}
+interface Source { subscribe(listener: () => void): () => void; getSnapshot(): unknown }
+export function observable(value: unknown): value is Source {
   return !!value && typeof value === 'object' && 'subscribe' in value && typeof value.subscribe === 'function'
     && 'getSnapshot' in value && typeof value.getSnapshot === 'function'
 }
 
-// A global panel has no SessionProvider. Reuse DSH's registered OpenPathAction
-// and its own injected controller instead of creating a fake session or launching apps.
-export function FileAction({ scope, path }: { scope: PanelScope; path: string }) {
-  const entry = React.useSyncExternalStore(fn => scope.slots.subscribe(actions, fn), () =>
-    scope.slots.entries(actions).find(e => e.options.id === 'open-in-app'))
+// Both DSH header controls are session-independent once given their injected sources
+// and an absolute Host path. Bind only the hooks each control actually consumes.
+export function FileAction({ scope, path, directory = false }: { scope: PanelScope; path: string; directory?: boolean }) {
+  const entry = React.useSyncExternalStore(fn => scope.slots.subscribe(slot(directory), fn), () => openEntry(scope, directory))
   const props = React.useMemo(() => {
     if (!entry?.locale || !entry.inject) return
     const { hooks, ...face } = entry.inject()
-    if (!hooks || typeof hooks !== 'object' || !('openInAppDesktop' in hooks)) return
-    const source = hooks.openInAppDesktop
-    if (!observable(source)) return
-    return { ...face, t: scope.locale.bind(entry.locale), useOpenInAppDesktop: (select: (v: boolean|null) => unknown) =>
-      select(React.useSyncExternalStore(cb => source.subscribe(cb), () => source.getSnapshot())) }
-  }, [scope, entry])
+    if (!hooks || typeof hooks !== 'object') return
+    const keys = directory ? ['openInAppApps','openInAppChoice','openInAppLaunch','shortcuts'] : ['openInAppDesktop']
+    for (const key of keys) {
+      const source: unknown = Reflect.get(hooks, key)
+      if (!observable(source)) return
+      face[`use${key[0].toUpperCase()}${key.slice(1)}`] = (select: (v: unknown) => unknown) =>
+        select(React.useSyncExternalStore(cb => source.subscribe(cb), () => source.getSnapshot()))
+    }
+    return { ...face, t: scope.locale.bind(entry.locale) }
+  }, [scope, entry, directory])
   if (!props || typeof entry?.component !== 'function') return null
   const Action = entry.component as ReactAPI.ComponentType<{absolutePath: string}>
   return <Action {...props} absolutePath={path} />

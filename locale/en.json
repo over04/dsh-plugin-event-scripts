@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "DSH Event Scripts",
-    "description": "The Event Scripts panel in the DSH Web sidebar supports TypeScript editing, event binding and individual script controls."
+    "description": "The Event Scripts panel in the DSH Desktop and Web sidebar supports TypeScript editing, event binding and individual script controls."
   }
 }

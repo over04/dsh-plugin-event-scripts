@@ -5,6 +5,9 @@ import type { Runtime } from './runtime.js'
 export function route(store: Store, runtime: Runtime) {
   const respond = (data: unknown, status = 200) => Response.json(data, { status, headers: { 'Cache-Control': 'no-store' } })
   return async (request: Request) => {
+    if (request.method === 'GET' && request.headers.get('accept')?.includes('text/event-stream')) {
+      return runtime.notifications.open(request.signal)
+    }
     if (request.method !== 'POST' || !/^application\/json(?:\s*;|$)/i.test(request.headers.get('content-type') ?? '')) {
       return respond({ error: '仅支持 JSON POST' }, 415)
     }

@@ -1,8 +1,8 @@
 # DSH 事件脚本
 
-适用于 DSH Web 的 TypeScript 事件脚本插件。
+适用于 DSH Desktop 和 Web 的 TypeScript 事件脚本插件。
 
-[![DSH Web](https://img.shields.io/badge/%E5%B9%B3%E5%8F%B0-Web-2563eb)](#功能)
+[![DSH Desktop 和 Web](https://img.shields.io/badge/%E5%B9%B3%E5%8F%B0-Desktop%20%2F%20Web-2563eb)](#功能)
 [![Git 安装](https://img.shields.io/badge/%E5%AE%89%E8%A3%85-Git-047857)](#git-安装)
 [![DSH 0.3.0-rc.4](https://img.shields.io/badge/DSH-0.3.0--rc.4-6d28d9)](docs/compatibility.md)
 
@@ -15,6 +15,12 @@
 | **脚本管理** | 支持按名称、事件和启用状态筛选 Hook，单独启停或修改绑定。移除绑定后保留脚本文件。<br><a href="docs/screenshots/manage.webp"><img src="docs/screenshots/manage.webp" alt="脚本管理实拍" width="300"></a> |
 | **移动端** | 窄屏下工作区、文件树和编辑器按页切换，支持脚本编辑与 Hook 管理。<br><a href="docs/screenshots/mobile.webp"><img src="docs/screenshots/mobile.webp" alt="移动端编辑器实拍" width="145"></a> <a href="docs/screenshots/mobile-hooks.webp"><img src="docs/screenshots/mobile-hooks.webp" alt="移动端脚本管理实拍" width="145"></a> |
 
+### 文件操作
+
+「文件」栏顶部的应用按钮打开整个脚本工作区，编辑器右上角的按钮打开当前文件。可用应用由运行 DSH 的电脑提供。
+
+右键单击文件或目录，或点行尾的「…」，可以复制名称、绝对路径或相对路径，在文件管理器中定位、选择应用打开。文件还支持下载，Desktop 支持另存为。外部应用和下载读取已保存的版本。
+
 ### 事件
 
 | 事件 | 触发时机 |
@@ -22,6 +28,34 @@
 | 用户输入回车 `input.enter` | 输入框通过回车提交时触发。 |
 | 提示词发送前 `prompt.beforeSend` | 用户消息进入本次模型请求前触发。 |
 | 提示词发送后 `prompt.afterSend` | 模型响应流开始时触发，同一条消息仅触发一次。 |
+
+### 脚本上下文 `ctx`
+
+三类事件都支持 `handler(event, ctx)`，原来的单参数写法仍可用。编辑器中输入 `ctx.` 可逐层查看补全。以下示例只在回车提交时拦截 `/draft` 开头的草稿：
+
+```ts
+import type { InputEnterHandler } from 'dsh-event-scripts'
+
+const handler: InputEnterHandler = async (event, ctx) => {
+  if (event.text.startsWith('/draft ')) {
+    ctx.ui.notify.info('草稿已拦截，未发送')
+    return null
+  }
+  return event
+}
+
+export default handler
+```
+
+| 分类 | 接口 |
+| --- | --- |
+| 顶部通知 | `ctx.ui.notify.info`、`success`、`warning`、`error`，参数为消息和可选停留毫秒数（500–10000）。 |
+| 宿主日志 | `ctx.log.info`、`warn`、`error`，传入一段文字，自动附加工作区与 Hook 名称。 |
+| 当前脚本 | `ctx.hook.id`、`name`、`entry`（相对入口路径）。 |
+| 脚本工作区 | `ctx.workspace.id`、`name`、`root`（绝对路径）。 |
+| 工作区文件 | `await ctx.workspace.files.list()` 返回文件和目录；`await ctx.workspace.files.readText('src/utils/prompt.md')` 读取已保存的 UTF-8 文本（最多 1 MiB）。 |
+
+`input.enter` 和 `prompt.beforeSend` 返回事件继续，返回 `null` 拦截。`prompt.afterSend` 只读，无需返回事件。
 
 ## Git 安装
 
