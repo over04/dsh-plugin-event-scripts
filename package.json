@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-event-scripts",
-  "version": "0.0.1",
+  "version": "0.0.1-dev.1",
   "icon": "./docs/icon.svg",
   "description": "在 DSH 中管理 TypeScript 工作区，为回车提交和提示词发送前后编写 Hook。",
   "type": "module",
