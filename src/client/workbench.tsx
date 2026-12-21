@@ -1,23 +1,29 @@
-import { React, ui, Search, Picker, FileAction } from './native.js'
+import { React, ui, Search, FileAction } from './native.js'
 import { useFileRows, type MenuProps } from './file-menu.js'
 import { Editor } from './editor.js'
-import { Dialogs } from './dialogs.js'
+import { Dialogs, WorkspaceSwitch } from './dialogs.js'
 import { pref, type Project, type Studio } from './studio.js'
 import type { PanelScope } from './host.js'
 
-function Projects({studio}: {studio: Studio}) {
+function Projects({studio,menu}: {studio: Studio; menu:MenuProps}) {
+  const row = useFileRows(menu)
   const filtered = studio.catalog.filter(w => w.name.toLowerCase().includes(studio.query.trim().toLowerCase()))
-  const edit = (id: string) => { studio.edit = id; studio.publish() }
   return <section className="es-projects" aria-label="工作区">
     <div className="es-head" data-window-drag><strong>工作区</strong>
-      <ui.Button className="es-icon" variant="ghost" size="sm" title="创建工作区" aria-label="创建工作区" onClick={() => edit('new')}>
+      <ui.Button className="es-icon" variant="ghost" size="sm" title="创建工作区" aria-label="创建工作区" onClick={() => studio.settings('new')}>
         <ui.IconPlusOutlineRegular size={17}/></ui.Button></div>
     <Search label="搜索工作区" value={studio.query} onChange={v => { studio.query=v; studio.publish() }}/>
-    <div className="es-scroll">{filtered.map(w => <div key={w.id} className="es-project" data-selected={w.id === studio.current}>
-      <button type="button" aria-current={w.id === studio.current} onClick={() => studio.choose(w.id)}>
-        <ui.IconCodeOutlineRegular size={17}/><span>{w.name}</span></button>
-      <Picker more label={`${w.name} 的操作`} options={[{id:'edit',label:'编辑工作区'}]} onChoose={() => edit(w.id)}/>
-    </div>)}
+    <div className="es-scroll">{filtered.map(w => {
+      const {trigger, more} = row({id:w.id, path:'', directory:true}, w.name)
+      return <div key={w.id} className="es-project" data-selected={w.id === studio.current} data-enabled={w.enabled} {...trigger}>
+        <button type="button" className="es-project-open" title={w.name} aria-current={w.id === studio.current} onClick={() => studio.choose(w.id)}>
+          {w.hooks.some(h => h.error) ? <ui.IconWarningTriangleOutlineRegular size={16} className="es-danger"/> : <ui.IconCodeOutlineRegular size={16}/>}
+          <span>{w.name}</span></button>
+        <WorkspaceSwitch studio={studio} ws={w}/>
+        {more ?? <ui.Button type="button" className="es-icon" size="sm" variant="ghost" aria-label={`${w.name} 的操作`} onClick={() => studio.settings(w.id)}>
+          <ui.IconSettingsOutlineRegular size={16}/></ui.Button>}
+      </div>
+    })}
       {!filtered.length && !studio.loading && <div className="es-note">{studio.catalog.length ? '没有匹配的工作区' : '暂无工作区'}</div>}
     </div>
   </section>
@@ -41,7 +47,7 @@ function Files({studio, project, scope, menu}: {studio: Studio; project?: Projec
       <strong>文件</strong>
       {project && <>
         {studio.workspace && <FileAction scope={scope} directory path={studio.workspace.root}/>}
-        <ui.Button variant="ghost" size="sm" className="es-icon" title="编辑工作区" aria-label="编辑工作区" onClick={() => {studio.edit=studio.current; studio.publish()}}>
+        <ui.Button variant="ghost" size="sm" className="es-icon" title="编辑工作区" aria-label="编辑工作区" onClick={() => studio.settings(studio.current)}>
           <ui.IconSettingsOutlineRegular size={16}/></ui.Button>
         <ui.Button variant="ghost" size="sm" className="es-icon" title="刷新文件树" aria-label="刷新文件树" disabled={project.loading} onClick={() => void studio.refresh()}>
           <ui.IconRefreshOutlineRegular size={16}/></ui.Button>
@@ -97,7 +103,7 @@ export function Workbench({studio, scope, menu}: {studio: Studio; scope: PanelSc
   React.useSyncExternalStore(studio.subscribe, studio.snapshot)
   React.useEffect(() => {
     void studio.load()
-    const regain = () => void studio.refresh()
+    const regain = () => void studio.load()
     window.addEventListener('focus', regain)
     return () => window.removeEventListener('focus', regain)
   }, [studio])
@@ -109,11 +115,11 @@ export function Workbench({studio, scope, menu}: {studio: Studio; scope: PanelSc
     }
   }}>
     <div className="es-grid" data-pane={studio.pane}>
-      <Projects studio={studio}/>
+      <Projects studio={studio} menu={menu}/>
       <Divider name="es-project-width" label="调整工作区列表宽度" initial={190}/>
       <Files studio={studio} project={studio.project} scope={scope} menu={menu}/>
       <Divider name="es-tree-width" label="调整文件树宽度" initial={224}/>
-      <Editor studio={studio} scope={scope}/>
+      <Editor studio={studio} scope={scope} menu={menu}/>
     </div>
     <Dialogs studio={studio}/>
     {notice && <ui.Toast text={notice.text} tone={notice.success ? 'success' : undefined} holdMs={notice.success ? 1400 : 5000}

@@ -11,15 +11,19 @@
 | 功能 | 说明与实拍 |
 | :--- | :--- |
 | **脚本工作区** | 左侧栏「事件脚本」集中管理多个独立的 TypeScript 项目，支持文件搜索、多标签编辑和快捷键保存。<br><a href="docs/screenshots/workbench.webp"><img src="docs/screenshots/workbench.webp" alt="脚本工作区实拍" width="300"></a> |
-| **事件绑定** | 「编辑工作区 → 添加 Hook」将脚本绑定到指定事件，并生成对应的 TypeScript 入口文件。<br><a href="docs/screenshots/new-hook.webp"><img src="docs/screenshots/new-hook.webp" alt="事件绑定实拍" width="300"></a> |
-| **脚本管理** | 支持按名称、事件和启用状态筛选 Hook，单独启停或修改绑定。移除绑定后保留脚本文件。<br><a href="docs/screenshots/manage.webp"><img src="docs/screenshots/manage.webp" alt="脚本管理实拍" width="300"></a> |
+| **事件绑定** | 「编辑工作区 → 添加 Hook」可创建新入口，或选择工作区内未绑定的 `.ts`、`.mts` 脚本。选择已有文件时保留原文。<br><a href="docs/screenshots/new-hook.webp"><img src="docs/screenshots/new-hook.webp" alt="事件绑定实拍" width="300"></a> |
+| **脚本管理** | 列表和编辑面板都能开关整个工作区，关闭时保留每个 Hook 的开关状态。支持搜索、筛选和单独启停，移除绑定保留文件。<br><a href="docs/screenshots/manage.webp"><img src="docs/screenshots/manage.webp" alt="脚本管理实拍" width="300"></a> |
 | **移动端** | 窄屏下工作区、文件树和编辑器按页切换，支持脚本编辑与 Hook 管理。<br><a href="docs/screenshots/mobile.webp"><img src="docs/screenshots/mobile.webp" alt="移动端编辑器实拍" width="145"></a> <a href="docs/screenshots/mobile-hooks.webp"><img src="docs/screenshots/mobile-hooks.webp" alt="移动端脚本管理实拍" width="145"></a> |
 
 ### 文件操作
 
 「文件」栏顶部的应用按钮打开整个脚本工作区，编辑器右上角的按钮打开当前文件。可用应用由运行 DSH 的电脑提供。
 
-右键单击文件或目录，或点行尾的「…」，可以复制名称、绝对路径或相对路径，在文件管理器中定位、选择应用打开。文件还支持下载，Desktop 支持另存为。外部应用和下载读取已保存的版本。
+右键文件或编辑器标签，或点文件行尾的「…」，可以添加或编辑 Hook、复制名称与路径、定位、用应用打开、下载或在 Desktop 另存为。选中会话时，也可以在侧边栏或浮窗预览文件，或将文件引用添加到对话草稿。
+
+### 自动编译
+
+DSH 启动、插件启用或工作区开启时，自动检查已开启工作区中启用的 Hook。绑定已有文件或重新启用 Hook 时也会检查。编译只读已保存的脚本，不执行脚本。失败的 Hook 会单独停用，顶部显示通知，具体错误保留在 Hook 列表中。修复并保存后，重新打开该 Hook 即可复查。
 
 ### 事件
 

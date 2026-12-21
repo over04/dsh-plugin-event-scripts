@@ -2,7 +2,9 @@ import { createHash, randomUUID } from 'node:crypto'
 import { lstat, readFile, rename, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { dshPath } from '@deepseek-ai/dsh-home-paths'
+import { z } from 'zod'
 import { registry, entryFor, events, plugin, type Change, type Hook, type Workspace } from '../shared/protocol.js'
+import { workerTask } from './worker.js'
 import { directory, listFiles, maxBytes, readText, resolveFile } from './files.js'
 
 declare const __HOOK_TYPES__: string
@@ -31,12 +33,17 @@ export class Store {
   private root = dshPath('data', plugin)
   private registry = join(this.root, 'workspaces.json')
   private workspaces: Omit<Workspace, 'root'>[] = []
+  private lifetime = new AbortController()
   private queue: Promise<void> = Promise.resolve()
   readonly ready: Promise<void>
 
-  constructor(warn: (error: unknown) => void) { this.ready = this.load(warn) }
+  constructor(private warn: (error: unknown) => void, private notify: (text:string) => void) {
+    this.ready = this.load()
+  }
 
-  private async load(warn: (error: unknown) => void) {
+  dispose() { this.lifetime.abort() }
+
+  private async load() {
     await directory(this.root, true)
     await directory(join(this.root, 'workspaces'), true)
     try {
@@ -49,8 +56,46 @@ export class Store {
       try {
         const types = await this.read(ws.id, 'dsh-event-scripts.d.ts')
         if (revision(types.text.replaceAll('\r\n','\n')) === originalTypes) await replace(types.absolutePath, __HOOK_TYPES__)
-      } catch (error) { warn(error) }
+      } catch (error) { this.warn(error) }
     }
+    const failures = await this.check(this.workspaces)
+    if (failures.length) {
+      await replace(this.registry, json(this.workspaces))
+      this.report(failures)
+    }
+  }
+
+  private async check(items: Omit<Workspace, 'root'>[], only?: Hook) {
+    const jobs = items.filter(ws => ws.enabled).map(ws => ({
+      root:join(this.root,'workspaces',ws.id),
+      hooks:ws.hooks.filter(h => h.enabled && (!only || only === h)),
+    })).filter(job => job.hooks.length)
+    if (!jobs.length) return []
+    const schema = z.array(z.object({id:z.uuid(),error:z.string()}))
+    const issues = await workerTask({ compile:jobs }, this.lifetime.signal, 60, value => ({result:schema.parse(value)}))
+    this.lifetime.signal.throwIfAborted()
+    const errors = new Map(issues.map(issue => [issue.id,issue.error]))
+    const failures: string[] = []
+    for (const ws of items) for (const hook of ws.hooks) {
+      const error = errors.get(hook.id)
+      if (!error) continue
+      hook.enabled = false
+      hook.error = error.slice(0,1000)
+      failures.push(`${ws.name} / ${hook.name}：${hook.error}`)
+    }
+    return failures
+  }
+
+  private report(failures: string[]) {
+    if (!failures.length) return
+    for (const failure of failures) this.warn(`编译失败，已停用 ${failure}`)
+    const prefix = failures.length > 1 ? `编译失败，已停用 ${failures.length} 个 Hook` : `编译失败，已停用 Hook`
+    this.notify(`${prefix} · ${failures[0]}`)
+  }
+
+  active(id: string, hookId: string) {
+    const ws = this.get(id)
+    return ws.enabled && ws.hooks.some(h => h.id === hookId && h.enabled)
   }
 
   list(): Workspace[] { return this.workspaces.map(ws => ({ ...ws, root: join(this.root, 'workspaces', ws.id) })) }
@@ -91,36 +136,53 @@ export class Store {
       const id = action.op === 'create' ? randomUUID() : action.id
       let entry: string | undefined
       let createdFile: string | undefined
+      let failures: string[] = []
       if (action.op === 'create' || action.op === 'rename') {
         if (next.some(w => w.id !== id && w.name === action.name)) throw Error('工作区名称已存在')
         if (action.op === 'create') {
           await this.init(id)
-          next.push({ id, name: action.name, hooks: [] })
+          next.push({ id, name: action.name, enabled:true, hooks: [] })
         } else this.get(id, next).name = action.name
       } else {
-        const { hooks } = this.get(id, next)
-        if (action.op === 'add') {
-          entry = entryFor(action.filename)
+        const ws = this.get(id, next)
+        const { hooks } = ws
+        if (action.op === 'workspace') {
+          ws.enabled = action.enabled
+          if (ws.enabled) failures = await this.check([ws])
+        } else if (action.op === 'add' || action.op === 'bind') {
+          entry = action.op === 'add' ? entryFor(action.filename) : action.path
           if (hooks.some(h => h.entry === entry)) throw Error('入口文件名已使用')
-          const path = await this.resolve(id, entry, true)
-          try { await writeFile(path, template(action.event), { flag: 'wx', mode: 0o600 }) }
-          catch (error) {
-            if (error instanceof Error && 'code' in error && error.code === 'EEXIST') throw Error('文件已存在，入口文件名不能重复')
-            throw error
+          if (action.op === 'bind') {
+            await this.read(id, entry)
+          } else {
+            const path = await this.resolve(id, entry, true)
+            try { await writeFile(path, template(action.event), { flag: 'wx', mode: 0o600 }) }
+            catch (error) {
+              if (error instanceof Error && 'code' in error && error.code === 'EEXIST') throw Error('文件已存在，入口文件名不能重复')
+              throw error
+            }
+            createdFile = path
           }
-          createdFile = path
-          hooks.push({ id: randomUUID(), entry, name: action.name, event: action.event, enabled: true })
+          const hook = { id: randomUUID(), entry, name: action.name, event: action.event, enabled: true }
+          hooks.push(hook)
+          if (action.op === 'bind') failures = await this.check([ws], hook)
         } else {
           const item = hooks.find(h => h.id === action.hookId)
           if (!item) throw Error('Hook 不存在或已移除')
           if (action.op === 'edit') { item.name = action.name; item.event = action.event }
-          else if (action.op === 'enable') item.enabled = action.enabled
-          else hooks.splice(hooks.indexOf(item), 1)
+          else if (action.op === 'enable') {
+            item.enabled = action.enabled
+            if (item.enabled) {
+              delete item.error
+              failures = await this.check([ws], item)
+            }
+          } else hooks.splice(hooks.indexOf(item), 1)
         }
       }
       try { await replace(this.registry, json(next)) }
       catch (error) { if (createdFile) await unlink(createdFile).catch(() => {}); throw error }
       this.workspaces = next
+      this.report(failures)
       return { id, catalog: this.list(), entry }
     })
   }

@@ -12,7 +12,7 @@ export function ScriptNotices({sessions}: {sessions:{ binding(id:string): unknow
       let data: unknown
       try { data = JSON.parse(event.data) } catch { return }
       const parsed = delivery.safeParse(data)
-      if (!parsed.success || !sessions.binding(parsed.data.sessionId)) return
+      if (!parsed.success || (parsed.data.sessionId !== null && !sessions.binding(parsed.data.sessionId))) return
       const next = { ...parsed.data, id:++sequence.current }
       setQueue(old => old.length < 5 ? [...old,next] : [...old.slice(0,4),next])
     }

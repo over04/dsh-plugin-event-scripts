@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { validPart } from './path.js'
 import type { ScriptEvent } from './hooks.js'
 
 export const plugin = 'dsh-plugin-event-scripts'
@@ -6,7 +7,8 @@ export const endpoint = '/api/' + plugin
 export const notice = z.object({ level:z.enum(['info','success','warning','error']), text:z.string().min(1).max(500),
   holdMs:z.number().min(500).max(10000).optional() })
 export type Notice = z.infer<typeof notice>
-export const delivery = notice.extend({ sessionId:z.string() })
+// Only the host can send a global (session-independent) compilation notice.
+export const delivery = notice.extend({ sessionId:z.string().nullable() })
 export const events = {
   'input.enter': { label: '用户输入回车', handler: 'InputEnterHandler' },
   'prompt.beforeSend': { label: '提示词发送前', handler: 'PromptBeforeSendHandler' },
@@ -20,17 +22,16 @@ export const filename = z.string().trim().transform(s => s.replace(/\.ts$/i, '')
   z.string().max(80, '文件名最多 80 个字符').regex(/^[\p{L}\p{N}_-][\p{L}\p{N}_.-]*$/u, '文件名仅支持文字、数字、下划线、短横线和非首位的点号')
     .refine(s => !/\.(?:d|ts)?$/i.test(s) && !/^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(s), '文件名不可用'))
 export const entryFor = (stem: string) => `src/hooks/${stem}.ts`
-const hook = z.object({ id, name, event, enabled: z.boolean(), entry: z.string().refine(p => {
-  const stem = filename.safeParse(p.slice('src/hooks/'.length))
-  return stem.success && p === entryFor(stem.data)
-}) })
-const workspace = z.object({ id, name, hooks: z.array(hook) })
+const path = z.string().min(1).max(800)
+export const isEntry = (value: string) => /\.m?ts$/.test(value) && !/\.d\.m?ts$/i.test(value) && value.split('/').every(validPart)
+const entry = path.refine(isEntry, '请选择工作区内的 TypeScript 脚本')
+const hook = z.object({ id, name, event, enabled: z.boolean(), entry, error: z.string().optional() })
+const workspace = z.object({ id, name, enabled: z.boolean().default(true), hooks: z.array(hook) })
 export const registry = z.array(workspace)
 export const catalog = z.array(workspace.extend({ root: z.string() }))
 export type Workspace = z.infer<typeof catalog>[number]
 export type Hook = z.infer<typeof hook>
 const text = z.string().max(1024 * 1024)
-const path = z.string().min(1).max(800)
 export const tree = z.array(z.object({ path, directory: z.boolean() }))
 export type Tree = z.infer<typeof tree>
 export const file = z.object({ path, absolutePath: z.string(), text, revision: z.string() })
@@ -41,7 +42,9 @@ export const command = z.discriminatedUnion('op', [
   z.object({ op: z.literal('list') }),
   z.object({ op: z.literal('create'), name }),
   z.object({ op: z.literal('rename'), id, name }),
+  z.object({ op: z.literal('workspace'), id, enabled: z.boolean() }),
   z.object({ op: z.literal('add'), id, event, name, filename }),
+  z.object({ op: z.literal('bind'), id, event, name, path: entry }),
   z.object({ op: z.literal('edit'), id, hookId: id, name, event }),
   z.object({ op: z.literal('enable'), id, hookId: id, enabled: z.boolean() }),
   z.object({ op: z.literal('unlink'), id, hookId: id }),

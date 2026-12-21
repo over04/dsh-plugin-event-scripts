@@ -9,6 +9,7 @@ import { syntaxHighlighting } from '@codemirror/language'
 import { oneDarkHighlightStyle } from '@codemirror/theme-one-dark'
 import { FileAction, React, ui } from './native.js'
 import type { PanelScope } from './host.js'
+import { useFileRows, type MenuProps } from './file-menu.js'
 import type { Tab, Studio } from './studio.js'
 import type { ScriptContext } from '../shared/hooks.js'
 
@@ -91,18 +92,20 @@ function Source({ tab, studio }: { tab: Tab; studio: Studio }) {
   return <div className="es-source" ref={parent}/>
 }
 
-export function Editor({ studio, scope }: { studio: Studio; scope: PanelScope }) {
+export function Editor({ studio, scope, menu }: { studio: Studio; scope: PanelScope; menu: MenuProps }) {
+  const row = useFileRows(menu)
   const project = studio.project
   const tab = project?.active
   const selected = React.useRef<HTMLButtonElement>(null)
   React.useLayoutEffect(() => { selected.current?.scrollIntoView({ block:'nearest', inline:'nearest' }) }, [tab])
-  const edit = () => { studio.edit = studio.current || 'new'; studio.publish() }
+  const edit = () => studio.settings(studio.current || 'new')
   return <section className="es-editor" aria-label="文件编辑器">
     {tab && project ? <>
       <div className="es-head es-tabs" data-window-drag>
         <button type="button" className="es-back" aria-label="返回文件树" onClick={() => {studio.pane='files'; studio.publish()}}><ui.IconChevronLeftOutlineRegular size={18}/></button>
         <div role="tablist" aria-label="打开的文件" className="es-tablist">{project.tabs.map(t =>
-          <div key={t.path} className="es-tab" data-selected={t === tab} data-window-drag-exclude>
+          <div key={t.path} className="es-tab" data-selected={t === tab} data-window-drag-exclude
+            {...row({id:studio.current, path:t.path, directory:false}, undefined, false).trigger}>
             <button type="button" role="tab" ref={t === tab ? selected : undefined} aria-selected={t === tab} title={t.path}
               onClick={() => void studio.open(t.path)}><ui.FileTypeIcon path={t.path} size={16}/><span>{baseName(t.path)}</span></button>
             <button type="button" className="es-x" disabled={t.saving} data-dirty={t.dirty} aria-label={`关闭 ${baseName(t.path)}${t.dirty ? '（未保存）' : ''}`}
@@ -120,7 +123,6 @@ export function Editor({ studio, scope }: { studio: Studio; scope: PanelScope })
       <ui.IconCodeOutlineRegular size={34}/>
       {studio.loading ? '正在载入…' : <>
         <strong>{project ? '未打开文件' : '暂无脚本工作区'}</strong>
-        <span>{project ? '从文件树打开的文件显示在此处。' : '每个工作区都是独立的 TypeScript 项目。'}</span>
         <ui.Button variant={project ? 'outline' : 'primary'} size="sm" onClick={edit}>{project ? '管理 Hook' : '新建工作区'}</ui.Button>
       </>}
     </div></>}

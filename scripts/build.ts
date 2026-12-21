@@ -14,6 +14,7 @@ await build({
   charset: 'utf8',
   format: 'esm',
   platform: 'node',
+  external: ['typescript'], // Loaded only in the compiler Worker, with its standard libraries.
   target: 'es2022',
   banner: { js: banner },
   minifySyntax: true,

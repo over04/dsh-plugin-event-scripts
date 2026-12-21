@@ -1,10 +1,10 @@
 import { lstat, mkdir, readFile, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Tree } from '../shared/protocol.js'
+import { validPart } from '../shared/path.js'
 
 const editable = /\.(?:[cm]?[jt]s|tsx|jsx|json|md|txt|ya?ml|css)$/i
 export const maxBytes = 1024 * 1024
-const valid = (part: string) => !!part && !part.startsWith('.') && part !== 'node_modules' && !/[\\:\x00-\x1f]/.test(part)
 
 export async function directory(path: string, create = false) {
   if (create) await mkdir(path, { recursive: true, mode: 0o700 })
@@ -18,7 +18,7 @@ export async function listFiles(root: string) {
     const items = await readdir(dir, { withFileTypes: true })
     items.sort((a,b) => Number(b.isDirectory()) - Number(a.isDirectory()) || a.name.localeCompare(b.name))
     for (const item of items) {
-      if (!valid(item.name) || item.isSymbolicLink()) continue
+      if (!validPart(item.name) || item.isSymbolicLink()) continue
       const path = prefix + item.name
       if (result.length >= 3000) throw Error('项目文件过多，最多显示 3000 个条目')
       if (item.isDirectory()) {
@@ -33,7 +33,7 @@ export async function listFiles(root: string) {
 
 export async function resolveFile(root: string, path: string, creating = false) {
   const parts = path.split('/')
-  if (!editable.test(path) || !parts.every(valid)) throw Error('无效的工作区路径')
+  if (!editable.test(path) || !parts.every(validPart)) throw Error('无效的工作区路径')
   let dir = root
   for (const name of parts.slice(0,-1)) dir = await directory(join(dir, name), creating)
   const absolute = join(dir, parts[parts.length - 1])

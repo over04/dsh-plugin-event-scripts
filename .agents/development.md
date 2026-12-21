@@ -5,9 +5,10 @@
 - [构建脚本](../scripts/build.ts)输出 Host ESM、独立 ESM Worker 和 Web IIFE。React、UI 基础组件从 DSH 模块加载器取；CodeMirror 6、协议校验和路径助手随构建打包。`npm ci` 后运行 `npm run check`。
 - [客户端适配](../src/client/host.ts)在原生输入法、命令仲裁和引用序列化后包裹 `conversation.sendSession`，从该会话的 `core.sendingAttempt.submission.source` 识别回车。此内部字段缺失时放行。卸载只恢复仍由本插件占用的方法。原生 `sidebar.panellist` 和 `main` 注册见[客户端入口](../src/client/index.ts)。
 - [桌面布局](../src/client/style.css)沿用 `data-window-drag`、`data-window-drag-exclude` 和 `--dsh-frame-top-clearance`。标题区承担窗口拖动，侧栏收起时标题上方的安全区也能拖动。
-- [文件动作](../src/client/native.tsx)复用 `sidebar.right.tab.files.actions`（工作区）和 `sidebar.right.tab.document.actions`（单文件）的 `open-in-app` 组件。[文件菜单](../src/client/file-menu.ts)使用独立目标、`contextMenus` 与 `contextMenu.button`，导出原文使用 `fileActions`。全局工作台不借用会话路径，宿主未提供的动作自动隐藏。
-- [脚本上下文](../src/host/runner.ts)与[类型声明](../src/shared/hooks.d.ts)同步。Worker 区分日志、通知和最终结果；只有最终结果结束脚本。Connection 的 owner-only GET 以 SSE 推送通知，[客户端](../src/client/notices.tsx)在 `shell.overlay` 仅展示有会话绑定的通知。旧声明按原内容摘要升级，手改声明保持原样。
-- [宿主](../src/index.ts)通过 DSH Connection 的 owner-only POST 路由管理项目。`dshPath('data', plugin)` 解析用户作品目录，索引 `workspaces.json` 位于可编辑项目树外。入口路径由文件名生成，限制常规文本和 1 MiB 大小。Worker 逐次加载 TS 模块，超时或卸载时终止，拥有宿主用户权限。
+- [文件动作](../src/client/native.tsx)复用 `sidebar.right.tab.files.actions`（工作区）和 `sidebar.right.tab.document.actions`（单文件）的 `open-in-app` 组件。[文件菜单](../src/client/file-menu.ts)使用独立目标、`contextMenus` 与 `contextMenu.button`，导出原文使用 `fileActions`。仅预览和引用将脚本绝对路径交给捕获的会话，委托 rc.4 的 `open-in-app.file`、`reference.file` 原生菜单动作。
+- [脚本上下文](../src/host/runner.ts)与[类型声明](../src/shared/hooks.d.ts)同步。Worker 区分日志、通知和最终结果；只有最终结果结束脚本。Connection 的 owner-only GET 以 SSE 推送通知，[客户端](../src/client/notices.tsx)在 `shell.overlay` 展示有会话绑定的脚本通知。编译通知独立于会话，启动期可暂存到首次连接。旧声明按原内容摘要升级，手改声明保持原样。
+- [宿主](../src/index.ts)通过 DSH Connection 的 owner-only POST 路由管理项目。`dshPath('data', plugin)` 解析用户作品目录，索引 `workspaces.json` 位于可编辑项目树外。新建入口使用 `src/hooks`；已有入口限工作区内的常规 TypeScript 文本和 1 MiB 大小。Worker 逐次加载 TS 模块，超时或卸载时终止，拥有宿主用户权限。
+- [编译检查](../src/host/compiler.ts)在独立 Worker 按工作区创建 TypeScript Program，检查入口、静态可达模块及默认函数导出，不运行脚本。`typescript` 与 `@types/node` 为运行依赖。工作区开关和 Hook 状态独立，旧索引默认开启；启动校验在 `Store.ready` 完成前执行，后续变更由写队列串行提交。
 - [发送阶段](../src/host/agent.ts)使用 `agent/pre-step` 的原生 waterfall，保留后续决策，只对真实认领的用户消息替换文本。拦截整个首步时 rc.4 会停止驱动；通过可选 `wakeDriver` 在 `whenIdle()` 后仅唤醒剩余用户队列。`session/event` 的 `user/message` 与 `agent/assistant-stream` 的首个 `start` 按会话、轮次、步骤及消息 ID 对应，不重复通知重试。换 DSH 版本时需复核这些边界。
 
 ## 专项测试

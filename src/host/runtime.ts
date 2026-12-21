@@ -1,8 +1,8 @@
-import { Worker } from 'node:worker_threads'
+import { workerTask } from './worker.js'
 import { z } from 'zod'
 import type { ScriptEvent } from '../shared/hooks.js'
 import { enter, notice, problem, type Hook, type Workspace } from '../shared/protocol.js'
-import { Notifications } from './notifications.js'
+import type { Notifications } from './notifications.js'
 import type { Store } from './store.js'
 
 const returned = z.object({ type: z.literal('prompt.beforeSend'), text: z.string().max(1024 * 1024) })
@@ -15,39 +15,18 @@ export type Logger = Record<'info' | 'warn' | 'error', (text: string) => void>
 
 export class Runtime {
   private readonly lifetime = new AbortController()
-  readonly notifications = new Notifications()
-  constructor(private readonly store: Store, private readonly logger: Logger) {}
+  constructor(private readonly store: Store, private readonly logger: Logger, readonly notifications: Notifications) {}
 
-  dispose() { this.lifetime.abort(); this.notifications.dispose() }
+  dispose() { this.lifetime.abort(); this.store.dispose(); this.notifications.dispose() }
   private execute(path: string, ws: Workspace, hook: Hook, event: ScriptEvent, signal: AbortSignal): Promise<unknown> {
-    return new Promise((resolve, reject) => {
-      signal.throwIfAborted()
-      const workspace = {id:ws.id, name:ws.name, root:ws.root}
-      const worker = new Worker(new URL('./runner.js', import.meta.url), { workerData: { path, event, workspace, hook }, execArgv: [] })
-      const timeout = setTimeout(() => finish(Error('执行超过 15 秒')), 15000)
-      const stop = () => finish(signal.reason)
-      let settled = false
-      function finish(error?: unknown, value?: unknown) {
-        if (settled) return
-        settled = true
-        clearTimeout(timeout)
-        signal.removeEventListener('abort', stop)
-        void worker.terminate()
-        if (error !== undefined) reject(error)
-        else resolve(value)
-      }
-      signal.addEventListener('abort', stop, { once: true })
-      worker.on('message', (value: unknown) => {
-        if (settled) return
-        const parsed = message.safeParse(value)
-        if (!parsed.success) return finish(Error('脚本消息格式错误'))
-        const msg = parsed.data
-        if (msg.kind === 'result') finish(undefined, msg.value)
-        else if (msg.kind === 'notify') this.notifications.send(event.sessionId, msg)
-        else this.logger[msg.level](`${ws.name} / ${hook.name}: ${msg.text}`)
-      })
-      worker.once('error', error => finish(error))
-      worker.once('exit', code => finish(Error(`脚本提前退出 (${code})`)))
+    const workspace = {id:ws.id, name:ws.name, root:ws.root}
+    return workerTask({ path, event, workspace, hook }, signal, 15, value => {
+      const parsed = message.safeParse(value)
+      if (!parsed.success) throw Error('脚本消息格式错误')
+      const msg = parsed.data
+      if (msg.kind === 'result') return { result:msg.value }
+      if (msg.kind === 'notify') this.notifications.send(event.sessionId, msg)
+      else this.logger[msg.level](`${ws.name} / ${hook.name}: ${msg.text}`)
     })
   }
 
@@ -56,9 +35,11 @@ export class Runtime {
     const signal = cancel ? AbortSignal.any([cancel, this.lifetime.signal]) : this.lifetime.signal
     let current = original
     for (const ws of this.store.list()) {
+      if (!ws.enabled) continue
       for (const hook of ws.hooks) {
         if (!hook.enabled || hook.event !== original.type) continue
         if (signal.aborted) return current
+        if (!this.store.active(ws.id, hook.id)) continue
         try {
           const path = await this.store.resolve(ws.id, hook.entry)
           const value = await this.execute(path, ws, hook, current, signal)

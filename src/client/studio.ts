@@ -42,6 +42,8 @@ export class Studio {
   notice?: { text: string; success: boolean }
   query = ''
   edit?: string
+  hookEntry?: string
+  switching = new Set<string>()
   discard?: Tab
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener) } }
   snapshot = () => this.revision
@@ -51,6 +53,21 @@ export class Studio {
   get project() { return this.projects.get(this.current) }
   notify(text: string, success = false) { this.notice = { text, success }; this.publish() }
   fail = (error: unknown) => { if (!this.controller.signal.aborted) this.notify(problem(error)) }
+
+  settings(id?: string, entry?: string) {
+    this.edit = id
+    this.hookEntry = entry
+    this.publish()
+  }
+
+  async toggleWorkspace(id: string, enabled: boolean) {
+    if (this.switching.has(id)) return
+    this.switching.add(id)
+    this.publish()
+    try { await this.change({op:'workspace', id, enabled}) }
+    catch (error) { this.fail(error) }
+    finally { this.switching.delete(id); this.publish() }
+  }
 
   async load() {
     const revision = this.changes
@@ -108,12 +125,13 @@ export class Studio {
     this.catalog = result.catalog
     if (action.op === 'create' || result.entry) {
       this.edit = undefined
+      this.hookEntry = undefined
       if (action.op === 'create') this.query = ''
       this.choose(result.id)
       if (result.entry && this.project) {
         this.project.query = ''
-        this.project.closed.delete('src')
-        this.project.closed.delete('src/hooks')
+        const parts = result.entry.split('/')
+        for (let i=1; i<parts.length; i++) this.project.closed.delete(parts.slice(0,i).join('/'))
         await this.open(result.entry)
       }
     }
