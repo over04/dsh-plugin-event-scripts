@@ -1,6 +1,0 @@
-{
-  "meta": {
-    "title": "Event Scripts",
-    "description": "Create TypeScript workspaces and run hooks on Enter, before prompt delivery and after dispatch."
-  }
-}
