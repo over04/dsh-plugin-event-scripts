@@ -15,10 +15,10 @@
 | **工作台** | 切换脚本工作区，搜索文件，打开多个标签编辑。输入 `event.`、`context.` 或 `ctx.` 查看补全。<br><a href="docs/screenshots/workbench.webp"><img src="docs/screenshots/workbench.webp" alt="工作台：脚本工作区、文件树和 TypeScript 编辑器" width="400"></a> |
 | **调试** | 每条日志占一行。点选后，右侧显示完整消息、Hook、入口和触发会话，可直接打开脚本。<br><a href="docs/screenshots/debug.webp"><img src="docs/screenshots/debug.webp" alt="调试：按默认工作区和今日工作计划会话定位被拦截的草稿" width="440"></a> |
 | **筛选** | 脚本工作区、Hook、事件、DSH 工作区、会话均可搜索。列表可滚动，候选较多时分批显示。<br><a href="docs/screenshots/filters.webp"><img src="docs/screenshots/filters.webp" alt="按中文名称或事件标识搜索事件" width="230"></a> |
-| **绑定** | 「编辑工作区 → 添加 Hook」可创建新入口，也可搜索并绑定已有文件，原文保持不变。<br><a href="docs/screenshots/new-hook.webp"><img src="docs/screenshots/new-hook.webp" alt="为检查输入 Hook 选择事件和入口文件" width="285"></a> |
-| **启停** | 可按名称、路径、事件或状态找 Hook，单独启停或关闭整个脚本工作区。关闭工作区会保留各 Hook 的开关状态。<br><a href="docs/screenshots/manage.webp"><img src="docs/screenshots/manage.webp" alt="脚本工作区及三个事件的独立开关" width="310"></a> |
+| **绑定** | 「编辑工作区 → 添加 Hook → 选择文件」中搜索 `input`，选中已有脚本，点击「绑定」。原文保持不变；也可切回「创建文件」新建入口。<br><a href="docs/screenshots/bind-existing.webp"><img src="docs/screenshots/bind-existing.webp" alt="选择文件：搜索 input，选中 check-input.ts 后可点击绑定" width="285"></a> |
+| **启停** | 点放大镜按名称、路径、事件或状态筛选。图中「记录响应」已停用，另两个 Hook 仍开启。关闭整个工作区时，各 Hook 的开关状态会保留。<br><a href="docs/screenshots/hook-switches.webp"><img src="docs/screenshots/hook-switches.webp" alt="工作区已开启，筛选栏展开，记录响应关闭，整理提示词和检查输入开启" width="310"></a> |
 | **文件** | 右键文件或点「…」进行新建、剪切、复制、粘贴、删除，也可查看对应 Hook 的日志。<br><a href="docs/screenshots/files.webp"><img src="docs/screenshots/files.webp" alt="已绑定入口的文件菜单与查看 Hook 日志操作" width="154"></a> |
-| **窄屏** | 在列表、文件树、编辑器之间切换。点选日志后在列表区域查看详情。<br><a href="docs/screenshots/mobile.webp"><img src="docs/screenshots/mobile.webp" alt="窄屏编辑器" width="111"></a> <a href="docs/screenshots/mobile-debug.webp"><img src="docs/screenshots/mobile-debug.webp" alt="窄屏调试列表" width="111"></a> <a href="docs/screenshots/mobile-hooks.webp"><img src="docs/screenshots/mobile-hooks.webp" alt="窄屏 Hook 管理" width="132"></a> |
+| **窄屏** | 在列表、文件树、编辑器之间切换。点选日志后在列表区域查看详情。<br><a href="docs/screenshots/mobile.webp"><img src="docs/screenshots/mobile.webp" alt="窄屏编辑器" width="111"></a> <a href="docs/screenshots/mobile-debug.webp"><img src="docs/screenshots/mobile-debug.webp" alt="窄屏调试列表" width="111"></a> <a href="docs/screenshots/mobile-hook-switches.webp"><img src="docs/screenshots/mobile-hook-switches.webp" alt="窄屏关闭工作区后，三个 Hook 仍保留各自的开关状态" width="132"></a> |
 
 ## Git 安装
 

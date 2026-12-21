@@ -63,6 +63,7 @@ try {
   await btn('创建').click()
   await text('会话事件').waitFor()
   if (process.argv.includes('--debug-files')) await debugFiles(panel,btn,field,text)
+  else if (process.argv.includes('--hook-images')) await hookImages(panel,btn,field)
   else if (process.argv.includes('--debug-filters')) await debugFilters(panel,btn,field,text)
   else await fullFlow(panel,btn,field,text)
   assert.deepEqual(errors,[])
@@ -134,20 +135,60 @@ async function debugFiles(panel,btn,field,text) {
   console.log('PASS: file clipboard, debug history, filtering, live SSE, narrow layout and source navigation')
 }
 
-async function debugFilters(panel,btn,field,text) {
-  const modal = page.locator('.es-dialog')
-  await btn('编辑工作区').click()
-  await btn('添加 Hook').click()
-  await field('例如：自动整理输入').fill('检查输入')
-  await field('clean-input').fill('check-input')
-  await shot('new-hook',modal)
-  await btn('创建').click()
-  await panel.getByRole('tab',{name:'check-input.ts'}).waitFor()
-  const rpc = async action => page.evaluate(async action => {
+async function rpc(action) {
+  return page.evaluate(async action => {
     const r = await fetch('/api/dsh-plugin-event-scripts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(action)})
     if (!r.ok) throw Error(await r.text())
     return r.json()
   },action)
+}
+
+// Capture the state described in the README, not the default empty form or an all-on list.
+async function hookImages(panel,btn,field) {
+  const [{id}] = await rpc({op:'list'})
+  for (const filename of ['check-input','format-input']) {
+    const {catalog} = await rpc({op:'add',id,event:'input.enter',name:filename,filename})
+    await rpc({op:'unlink',id,hookId:catalog[0].hooks.at(-1).id})
+  }
+  await rpc({op:'add',id,event:'prompt.beforeSend',name:'整理提示词',filename:'trim'})
+  await rpc({op:'add',id,event:'prompt.afterSend',name:'记录响应',filename:'response'})
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await panel.locator('.es-file-open[title="src/hooks/response.ts"]').waitFor()
+  const modal = page.locator('.es-dialog')
+  await btn('编辑工作区').click()
+  await btn('添加 Hook').click()
+  await modal.getByRole('tab',{name:'选择文件'}).click()
+  await field('例如：自动整理输入').fill('检查输入')
+  await field('搜索脚本').fill('input')
+  await modal.getByRole('button',{name:'src/hooks/check-input.ts'}).click()
+  await page.mouse.move(0,0)
+  await shot('bind-existing',modal)
+  await btn('绑定').click()
+  await panel.getByRole('tab',{name:'check-input.ts'}).waitFor()
+
+  await btn('编辑工作区').click()
+  await btn('搜索和筛选 Hook').click()
+  const disable = async name => {
+    await modal.getByRole('switch',{name,exact:true}).click()
+    await modal.getByRole('switch',{name,exact:true,checked:false}).waitFor()
+    await page.mouse.move(0,0)
+  }
+  await disable('启用 记录响应')
+  await shot('hook-switches',modal)
+  await page.setViewportSize({width:390,height:844})
+  await page.emulateMedia({colorScheme:'dark'})
+  await page.locator('body[data-ds-dark-theme]').waitFor()
+  await disable('启用工作区 会话事件')
+  await shot('mobile-hook-switches',modal)
+}
+
+async function debugFilters(panel,btn,field,text) {
+  await btn('编辑工作区').click()
+  await btn('添加 Hook').click()
+  await field('例如：自动整理输入').fill('检查输入')
+  await field('clean-input').fill('check-input')
+  await btn('创建').click()
+  await panel.getByRole('tab',{name:'check-input.ts'}).waitFor()
   const [{id,hooks}] = await rpc({op:'list'})
   const save = async (path,source) => {
     const {revision} = await rpc({op:'read',id,path})
@@ -195,10 +236,6 @@ async function debugFilters(panel,btn,field,text) {
   await text('查看 Hook 日志').waitFor()
   await shot('files',page.getByRole('menu').filter({hasText:'查看 Hook 日志'}).last())
   await page.keyboard.press('Escape')
-  await btn('编辑工作区').click()
-  await modal.getByText('整理提示词',{exact:true}).waitFor()
-  await shot('manage',modal)
-  await modal.getByRole('button',{name:'关闭',exact:true}).click()
   await page.setViewportSize({width:1580,height:580})
   await btn('调试').click()
   const rows = panel.locator('.es-log-line')
@@ -242,10 +279,6 @@ async function debugFilters(panel,btn,field,text) {
   await details.getByRole('button',{name:'打开脚本'}).click()
   await panel.getByRole('tab',{name:'check-input.ts'}).waitFor()
   await shot('mobile',panel)
-  await btn('返回文件树').click()
-  await btn('编辑工作区').click()
-  await modal.getByText('记录响应',{exact:true}).waitFor()
-  await shot('mobile-hooks',modal)
   console.log('PASS: DSH workspace + session, searchable script / hook / event, 30px ledger, details and narrow layout')
 }
 
@@ -258,7 +291,6 @@ async function fullFlow(panel,btn,field,text) {
   await field('例如：自动整理输入').fill('回车提交')
   await field('clean-input').fill('on-enter')
   assert.equal(await page.getByLabel('文件名',{exact:true}).inputValue(),'on-enter')
-  await shot('new-hook',page.locator('.es-modal'))
   await btn('创建').click()
   const editor = page.locator('.es-source .cm-content')
   await editor.waitFor()
@@ -327,7 +359,6 @@ async function fullFlow(panel,btn,field,text) {
   await toggle('启用 发送前处理').click()
   await modal.getByRole('switch',{name:'启用 发送前处理',checked:true}).waitFor()
   await more('搜索和筛选 Hook').click()
-  await shot('manage',page.getByRole('dialog').last())
   await more('回车提交 的操作').click()
   await text('移除绑定').click()
   await more('移除绑定').click()
@@ -380,7 +411,6 @@ async function fullFlow(panel,btn,field,text) {
   assert.equal(await page.locator('.es-hook').count(),1)
   await field('搜索 Hook').clear()
   assert.ok(await page.getByRole('dialog').last().evaluate(el=>el.scrollWidth<=el.clientWidth+1))
-  await shot('mobile-hooks')
   await more('添加 Hook').click()
   await modal.getByRole('tab',{name:'选择文件'}).click()
   await text('没有未绑定的 TypeScript 文件').waitFor()

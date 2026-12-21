@@ -21,4 +21,5 @@
 3. `npm run test:browser`：使用共享测试台缓存的 CLI，或设置 `DSH_WEB_CLI` 指向目标版本的 `lib/bin.js`。默认 Google Chrome，`DSH_BROWSER` 可选 Playwright channel。脚本在临时 HOME 中安装插件、启动 DSH、使用[本地模型](../scripts/model-fixture.mjs)验证消息顺序、卸载并清理。`DSH_CAPTURE=1` 更新真实界面 WebP。覆盖范围是 Web 桌面宽度和窄屏模拟，不含 Electron 和物理手机。
 4. `npm pack --silent` 后用 `DSH_TEST_PACKAGE=./dsh-plugin-event-scripts-0.0.1.tgz npm run test:browser` 验证实际安装包。发布需单独批准。
 5. 只验证文件操作、故障停用和调试时，用 `node --test --test-name-pattern="调用保护|文件操作：" tests/host.test.mjs` 和 `npm run test:browser -- --debug-files`。
-6. `npm run test:browser -- --debug-filters` 用真实会话验证五项调试筛选、30 像素单行和窄屏详情。加 `DSH_CAPTURE=1` 可同时更新 README 全部实拍，示例脚本与自述保持一致。
+6. `npm run test:browser -- --debug-filters` 用真实会话验证五项调试筛选、30 像素单行和窄屏详情。加 `DSH_CAPTURE=1` 可更新工作台、调试、文件菜单等实拍。
+7. `DSH_CAPTURE=1 npm run test:browser -- --hook-images` 仅拍摄 README 的「绑定」「启停」及窄屏开关。绑定图需选中已有脚本，启停图需展开筛选并显示不同的开关状态，其他流程不覆盖这三张图。
