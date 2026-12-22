@@ -10,6 +10,7 @@
     ],
     "strict": true,
     "jsx": "react",
+    "allowImportingTsExtensions": true,
     "noEmit": true,
     "skipLibCheck": true,
     "types": [

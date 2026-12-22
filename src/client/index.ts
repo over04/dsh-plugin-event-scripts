@@ -1,11 +1,12 @@
 import { plugin } from '../shared/protocol.js'
-import { interceptInput, type Client } from './host.js'
-import { bind, observable, React, ui, type Require } from './native.js'
-import { Studio } from './studio.js'
-import { registerFileMenus, type MenuProps } from './file-menu.js'
-import { Workbench } from './workbench.js'
-import { ScriptNotices } from './notices.js'
-import css from './style.css'
+import { interceptInput, type Client } from './platform/host.js'
+import { bind, observable, React, ui, type Require } from './platform/native.js'
+import { Studio } from './state/studio.js'
+import { registerFileMenus } from './menus/register.js'
+import type { MenuProps } from './menus/types.js'
+import { Workbench } from './workbench/panel.js'
+import { ScriptNotices } from './platform/notices.js'
+import css from './styles/index.js'
 
 interface ModuleLoaderContract {
   load(module: { id: string; factory: (require: Require) => { apply: (ctx: Client) => void } }): void

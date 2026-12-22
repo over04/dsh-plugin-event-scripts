@@ -38,16 +38,16 @@ dsh plugin --profile web add git+https://github.com/over04/dsh-plugin-event-scri
 4. 回到会话，输入 `/draft 校对计划` 并按回车。草稿会留在输入框，顶部提示「草稿已保留」。切到「调试」可看到「收到回车输入」和「已拦截草稿，未发送」。
 
 ```ts
-import type { InputEnterHandler } from 'dsh-event-scripts'
+import type { Handler } from 'dsh-event-scripts'
 
-const handler: InputEnterHandler = async (event, context) => {
-  context.log.info('收到回车输入')
+const handler: Handler<'input.enter'> = async (event, ctx) => {
+  ctx.get_run().log.info('收到回车输入')
   if (event.text.startsWith('/draft ')) {
-    context.log.warn('已拦截草稿，未发送')
-    context.ui.notify.info('草稿已保留')
+    ctx.get_run().log.warn('已拦截草稿，未发送')
+    ctx.get_client().notify('草稿已保留')
     return null
   }
-  context.log.info('输入检查通过')
+  ctx.get_run().log.info('输入检查通过')
   return event
 }
 
@@ -71,30 +71,55 @@ export default handler
 | 事件 | 触发时机与可修改的内容 |
 | :--- | :--- |
 | 用户输入回车 `input.enter` | 在输入框按回车提交时触发；点击发送按钮跳过此事件。可修改 `text` 和 `mode`（`queue` 排队、`steer` 插话），`attachmentCount` 为附件数量。 |
+| 点击发送 `input.sendClicked` | 按钮点击的只读记录。 |
+| 提交前 `input.beforeSubmit` | 回车与按钮的共同入口，可修改 `text` 和 `mode`。 |
 | 提示词发送前 `prompt.beforeSend` | DSH 实际取出用户消息、准备交给模型时触发。可修改 `text`，附件保留。 |
 | 提示词发送后 `prompt.afterSend` | 模型响应流开始时触发，同一条消息只通知一次。事件只读，无需返回值。 |
+| 脚本命令 `command.invoked` | 在绑定表单填写不含 `/` 的名称。读取 `rawInput` 与原件，返回 `null` 完成命令，或返回 `{kind:'error', text:'错误说明'}`。 |
 
-所有事件都有 `type`、`text`、`sessionId`、`timestamp`。两种提示词事件另有 `messageId`、`turn` 和 `step`。入口默认导出异步处理函数，可使用 `InputEnterHandler`、`PromptBeforeSendHandler`、`PromptAfterSendHandler` 标注类型。
-
-前两种事件按工作区和 Hook 列表顺序处理。`return event` 将结果交给下一个 Hook；`return null` 拦截本条消息并结束本次处理。只用 `event` 的脚本可以省略第二个参数。
+入口默认导出 `Handler<事件名>`。每个事件都有 `type` 和 `timestamp`，其余字段按[事件声明](src/shared/contract/events.d.ts)提供。可改写事件按工作区、绑定顺序运行；`return event` 传递修改，`return null` 拦截并结束处理链。观察事件只读，返回值忽略。
 
 ## 脚本上下文
 
-处理函数的第二个参数是 `context`，也可以写成 `ctx`。
+根对象 `ctx` 只提供取对象的方法。以脚本绑定的事件决定可用入口。
 
-| 用途 | 接口 |
+| 对象 | 读取方式 |
 | :--- | :--- |
-| 调试日志 | `context.log.info`、`warn`、`error` 接收一段文字，同时写入调试页和宿主日志。 |
-| 顶部通知 | `context.ui.notify.info`、`success`、`warning`、`error` 接收消息和可选的停留毫秒数（500–10000）。 |
-| 当前 Hook | `context.hook.id`、`name`、`entry`（相对入口路径）。 |
-| 脚本工作区 | `context.workspace.id`、`name`、`root`（项目绝对路径）。 |
-| 项目文件 | `await context.workspace.files.list()` 列出文件和目录；`await context.workspace.files.readText('src/utils/prompt.md')` 读取已保存的 UTF-8 文本，单文件最大 1 MiB。 |
+| 本次执行 | `ctx.get_run().log.info(text)` 记录日志。`ctx.get_run().hook.workspace` 指向执行脚本的工作区。 |
+| 模型设置 | `ctx.get_settings().providers` 保存服务方，各自持有 `models`。`get_models()` 汇总列表，`get_model(ref)` 按服务方和模型标识共同查找。`context_limit` 是该模型的上下文上限，未知时为 `null`。 |
+| 会话 | `ctx.get_session().messages`、`turns` 和 `commands` 分别提供消息、轮次与命令目录。`session.project` 指向所属项目。 |
+| 用量 | `session.usage` 为会话汇总；轮次、步骤和尝试各自拥有 `usage`。未上报的数值为 `null`。 |
+| 项目与工作区事件 | `ctx.get_project()` 获取事件所属项目，`ctx.get_workspace()` 获取发生变动的脚本工作区，可通过 `root.list()` 和 `root.get_file(path)` 读取目标目录和文件。 |
+| 输入通知 | `ctx.get_client().notify(text, {level: 'info'})` 向触发输入的会话发送通知。 |
+
+### 用两条消息替换一次提交
+
+以下入口仅处理纯文本。第一条收到回答且该轮正常结束后，才发送第二条。两条派生消息都跳过输入和提示词脚本。
+
+```ts
+import type { Handler } from 'dsh-event-scripts'
+
+const handler: Handler<'input.beforeSubmit'> = async (event, ctx) => {
+  if (event.text !== '分步审阅' || event.attachmentCount) return event
+  const { submission } = ctx.get_run()
+  submission.dispatch_policy = 'after_success'
+  submission.send('先列出需要审阅的文件。')
+  submission.send('根据文件清单逐项检查。')
+  return null
+}
+
+export default handler
+```
+
+原生附件在 `prompt.beforeSend` 或 `command.invoked` 中通过 `submission.content.get_attachments()` 取得。`Content` 保留部件顺序；`original_policy` 可选 `first`、`each`、`manual`。新增媒体由 `ctx.get_run().media` 创建并交给宿主校验。文件或目录的 `reference` 生成引用文本。
+
+脚本在 QuickJS 中执行，导入范围为工作区相对模块和 `dsh-event-scripts`。脚本文件通过 `ctx.get_run().hook.workspace.root` 读取。绑定、会话和项目分别拥有 `state` 和 `cache`。
 
 ## 文件管理
 
 - 右键文件、文件夹或文件树空白处新建文件和目录。可从「添加 Hook → 选择文件」绑定未使用的 `.ts`、`.mts` 入口，声明文件除外。
 - **复制**只复制文件内容，不复制绑定；重名时生成「副本」。**剪切 → 粘贴**在同一脚本工作区移动文件或目录时会更新相关入口路径。跨工作区移动已绑定入口，需先移除绑定。
-- **移除绑定**保留脚本；**删除**会删除文件或目录，并移除受影响的绑定。确认框会列出相关 Hook。
+- **移除绑定**保留脚本；**删除**会删除文件或目录，并移除受影响的绑定。确认框会列出相关 Hook；删除成功后，每个移除的绑定触发一次 `hook.unbound`。
 - 右键文件或标签可复制名称与路径、定位、用外部应用打开或下载；支持另存为的客户端还会显示「另存为」。选中会话后，可在侧边栏或浮窗预览，或将文件引用添加到对话草稿。
 - 「文件」栏顶部的应用按钮打开整个脚本工作区，编辑器右上角的按钮打开当前文件。可用应用由运行 DSH 的电脑提供。
 
@@ -106,7 +131,9 @@ export default handler
 | :--- | :--- |
 | 入口缺失、加载或编译失败、参数不匹配、执行超时（15 秒）、返回值不符合约定 | 立即停用并保存该 Hook 的关闭状态，顶部提示错误。Hook 列表保留原因，调试页可查看诊断。其他 Hook 继续处理。 |
 | 处理函数内部 `throw` 或异步抛错 | 在调试页记录运行错误，保留启用状态。后续 Hook 使用上一次有效的输入。 |
-| 脚本调用 `context.log.error()` 或 `context.ui.notify.error()` | 分别记录错误或显示提示，脚本仍可继续运行。 |
+| 输入脚本已返回 `null`，但模型不支持新增图片或附件被拒收 | 输入框保留原稿并提示原因，原文不会发给模型。Hook 保持启用。 |
+| 脚本命令与原生命令重名 | 保留原生命令，停用冲突的绑定并显示错误。换名后重新启用该绑定。 |
+| 脚本调用 `ctx.get_run().log.error(text)` 或 `ctx.get_client().notify(text, {level:'error'})` | 分别记录错误或显示提示，脚本仍可继续运行。 |
 
 修复入口或依赖并保存后，在「编辑工作区」重新打开该 Hook 的开关即可复查。
 

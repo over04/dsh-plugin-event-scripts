@@ -1,15 +1,22 @@
+import { observeProjects } from './host/bridge/projects.js'
+import type { Logger } from './host/runtime/execute.js'
 import { endpoint, plugin, problem } from './shared/protocol.js'
-import { listen, type AgentEvents } from './host/agent.js'
-import { Store } from './host/store.js'
-import { Notifications } from './host/notifications.js'
-import { DebugLogs } from './host/logs.js'
-import { Runtime, type Logger } from './host/runtime.js'
+import { listen } from './host/bridge/agent.js'
+import { Store } from './host/workspace/store.js'
+import { Notifications } from './host/diagnostics/notifications.js'
+import { DebugLogs } from './host/diagnostics/logs.js'
+import { Runtime } from './host/runtime/dispatch.js'
+import type { AgentEvents, Services, CommandService } from './host/platform/types.js'
+import { registerCommands } from './host/bridge/commands.js'
 import { route } from './host/api.js'
 
 export const name = plugin
 interface Context extends AgentEvents {
+  get?<K extends keyof Services>(key:K):Services[K]
   logger: Logger
   effect(install: () => () => unknown, label: string): void
+  inject(keys:['commands'],ready:(ctx:Context & {commands:CommandService})=>void):void
+  inject(keys:['workspaceRegistry'],ready:(ctx:Context & {workspaceRegistry:NonNullable<Services['workspaceRegistry']>})=>void):void
   inject(keys: ['connection'], ready: (ctx: Context & { connection: { fetch: {
     register(options: {path: string; methods: ['GET','POST']; requestBody: 'buffered'; fetch: ReturnType<typeof route>}): () => unknown
   } } }) => void): void
@@ -22,11 +29,24 @@ export function apply(ctx: Context) {
   const logs = new DebugLogs()
   const store = new Store(warn, text => notifications.failure(text), logs)
   void store.ready.catch(warn)
-  const runtime = new Runtime(store, ctx.logger, notifications, logs)
+  const runtime = new Runtime(store, ctx.logger, notifications, logs, {
+    get attachments() { return ctx.get?.('attachments') },
+    get workingDirectory() { return ctx.get?.('workingDirectory') },
+    get commands() { return ctx.get?.('commands') },
+    get workspaceRegistry() { return ctx.get?.('workspaceRegistry') },
+    get agents() { return ctx.get?.('agents') },
+    get llm() { return ctx.get?.('llm') },
+  })
   ctx.effect(() => {
     const release = listen(ctx, runtime, warn)
     return () => { release(); runtime.dispose() }
   }, `${name}: prompt lifecycle`)
+  ctx.inject(['commands'],scope=>{
+    if (scope.commands) scope.effect(()=>registerCommands(scope.commands,store,runtime,warn),`${name}: commands`)
+  })
+  ctx.inject(['workspaceRegistry'],scope=>{
+    if (scope.workspaceRegistry) scope.effect(()=>observeProjects(scope,runtime,scope.workspaceRegistry),`${name}: projects`)
+  })
   // DSH Connection owns authentication, owner access and origin checks.
   ctx.inject(['connection'], scope => scope.effect(() => scope.connection.fetch.register({
     path: endpoint, methods: ['GET','POST'], requestBody: 'buffered', fetch: route(store, runtime),

@@ -1,0 +1,23 @@
+.es-tabs { border-bottom:1px solid var(--es-line); padding-left:0; gap:6px }
+.es-tablist { overflow-x:auto; flex:1; height:100%; scrollbar-width:none }
+.es-tab { gap:5px; flex:none; height:100%; max-width:225px; padding:0 7px 0 12px; color:var(--es-muted); border-right:1px solid var(--es-line) }
+.es-tab[data-selected=true] { color:var(--dsw-alias-label-primary); box-shadow:inset 0 -2px var(--es-accent) }
+.es-tab > button:first-child { height:100% }
+.es-tab .es-x { width:20px; height:20px; justify-content:center; flex:none; border-radius:5px }
+.es-x:hover, .es-back:hover { background:var(--es-tint) }
+.es-x[data-dirty=true]:not(:hover) svg { display:none }
+.es-x[data-dirty=true]:not(:hover)::before { content:""; width:7px; height:7px; border-radius:50%; background:var(--es-accent) }
+.es-source { min-height:0; flex:1; overflow:hidden }
+.es-source .cm-editor { height:100%; font-size:13px; color:var(--dsw-alias-label-primary); background:var(--es-bg); outline:none }
+.es-source .cm-editor .cm-cursor { border-left-color:var(--dsw-alias-label-primary) }
+.es-source .cm-editor .cm-scroller { font-family:var(--es-mono); line-height:1.7; overscroll-behavior:contain }
+.es-source .cm-editor .cm-gutters, .es-source .cm-editor .cm-panels, .es-source .cm-editor .cm-tooltip { background:var(--es-bg); color:inherit; border-color:var(--es-line) }
+.es-source .cm-editor .cm-gutters { border-right:none; color:var(--dsw-alias-label-tertiary) }
+.es-source .cm-editor .cm-content { padding-block:10px }
+.es-source .cm-editor .cm-activeLine, .es-source .cm-editor .cm-activeLineGutter { background:var(--es-tint) }
+.es-source .cm-editor .cm-search :is(button,input) { background:var(--dsw-alias-bg-base); color:inherit; appearance:none; border:1px solid var(--es-line); border-radius:6px; font:inherit; padding:3px 6px }
+.es-source .cm-search input[type=checkbox] { padding:0; width:14px; height:14px; border-radius:4px; vertical-align:middle }
+.es-source .cm-search input[type=checkbox]:checked { background:var(--es-accent) }
+.es-status { border-top:1px solid var(--es-line); justify-content:space-between; color:var(--es-muted); padding:5px 12px; font:11px/1.5 var(--es-mono); gap:14px }
+.es-status span+span { white-space:nowrap }
+.es-workbench .es-back { display:none }

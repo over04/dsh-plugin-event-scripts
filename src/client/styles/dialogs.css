@@ -1,0 +1,54 @@
+/* Workspace and Hook dialogs share the native mask, focus handling and elevation. */
+.es-modal.es-dialog { --es-pad:22px; width:min(440px,100%); max-height:100%; gap:0; padding:0; font-family:inherit }
+.es-modal.es-wide { width:min(510px,100%) }
+.es-row, .es-filter { gap:8px }
+.es-dialog-head { flex:none; padding:17px calc(var(--es-pad) - 5px) 15px var(--es-pad) }
+.es-dialog-head h2 { flex:1; margin:0; font-family:inherit; font-size:16px; font-weight:600; line-height:24px }
+.es-dialog-head > button:first-child { margin-left:-7px; margin-right:-4px }
+.es-dialog-body { overflow:auto; overscroll-behavior:contain; min-height:0; padding:0 var(--es-pad) var(--es-pad); overflow-wrap:anywhere }
+.es-dialog-body[aria-busy=true] { cursor:progress }
+.es-dialog-actions { justify-content:flex-end; margin-top:3px; gap:6px }
+.es-dialog-actions button { min-width:72px }
+.es-fields, .es-fields label, .es-event, .es-entry, .es-options { display:flex; flex-direction:column; min-width:0; gap:7px }
+.es-fields { gap:16px }
+.es-fields label, .es-event { font-size:13px; font-weight:500 }
+.es-fields label > span, .es-fields .es-event .es-picker { height:36px; border-radius:var(--dsw-radius-md); padding-inline:11px }
+.es-fields input, .es-fields .es-event .es-picker { font-size:14px; font-weight:400 }
+.es-fields .es-event .es-picker { justify-content:space-between; gap:6px; text-align:left }
+.es-fields .es-event .es-picker svg { flex:none }
+.es-entry { gap:10px } .es-entry > [role=tablist] { width:100% }
+.es-filename, .es-linked { display:flex; align-items:center; gap:0; min-height:38px; padding:0 11px; border:1px solid var(--dsw-alias-border-l4); border-radius:var(--dsw-radius-md); color:var(--es-muted); background:var(--dsw-alias-bg-layer-1); font:13px/20px var(--es-mono) }
+.es-filename input { flex:1; min-width:0; color:var(--dsw-alias-label-primary); font:inherit; background:transparent; padding:0; margin:0; border:0; outline:none }
+.es-filename input::placeholder { color:var(--dsw-alias-label-tertiary) }
+.es-filename:focus-within { border-color:var(--es-accent) }
+.es-filename[data-invalid=true] { border-color:var(--dsw-alias-state-error-primary) }
+.es-linked { gap:7px; border:none; padding-block:7px; font-size:12px }
+.es-name, .es-choice, .es-first-hook { display:flex; align-items:center; min-width:0; text-align:left; gap:7px; padding:0; border:0; background:transparent; color:inherit; font:inherit; cursor:pointer }
+.es-file-choices { max-height:min(23vh,176px); overflow:auto; overscroll-behavior:contain; border:1px solid var(--es-line); border-radius:var(--dsw-radius-md); padding:4px }
+.es-choice { width:100%; padding:8px; border-radius:var(--dsw-radius-sm); font:12px/18px var(--es-mono) }
+.es-choice span, .es-name { flex:1 }
+.es-choice svg, .es-linked svg, .es-name svg, .es-issue svg { flex:none }
+.es-choice:hover, .es-hooks-head button[aria-expanded=true] { background:var(--es-tint) }
+.es-choice[aria-pressed=true] { color:var(--es-accent); background:color-mix(in srgb,var(--es-accent) 10%,transparent) }
+.es-identity { gap:10px; padding:12px; background:var(--es-tint); border-radius:var(--dsw-radius-lg,12px) }
+.es-avatar { display:grid; place-items:center; width:34px; height:34px; flex:none; border-radius:var(--dsw-radius-md); color:var(--es-muted); background:var(--dsw-alias-bg-layer-1) }
+.es-avatar[data-enabled=true], .es-name:hover, .es-dialog .es-confirm, .es-hooks-head button[aria-expanded=true] { color:var(--es-accent) }
+.es-name { min-height:34px; font-size:15px } .es-name svg { color:var(--es-muted) }
+.es-workspace-state { color:var(--es-muted); font-size:12px; flex:none }
+.es-rename { flex:1; gap:2px } .es-rename > span { flex:1; min-width:0; margin-right:4px }
+.es-hooks { margin-top:18px; min-width:0 }
+.es-hooks-head { gap:6px; min-height:24px }
+.es-count { color:var(--es-muted); margin-right:auto; background:var(--es-tint); border-radius:12px; min-width:20px; text-align:center; padding:0 6px; font:500 12px/19px var(--es-mono) }
+.es-first-hook { width:100%; font-weight:500; justify-content:center; min-height:58px; margin-top:10px; color:var(--es-accent); border:1px dashed var(--dsw-alias-border-l4); border-radius:var(--dsw-radius-md) }
+.es-first-hook:hover { background:color-mix(in srgb,var(--es-accent) 6%,transparent); border-color:var(--es-accent) }
+.es-filter { margin-top:12px; flex-wrap:wrap; gap:6px } .es-filter .es-search { flex:1 }
+.es-hook-list { margin-top:10px; border:1px solid var(--es-line); border-radius:var(--dsw-radius-lg,12px); overflow:hidden }
+.es-hook { min-width:0; padding:11px 7px 11px 13px } .es-hook+.es-hook { border-top:1px solid var(--es-line) }
+.es-hook-title { flex:1; flex-direction:column; align-items:stretch; gap:3px; color:var(--es-muted); font-size:12px }
+.es-hook-title strong { color:var(--dsw-alias-label-primary); font-weight:550; font-size:14px }
+.es-name strong, .es-hook-title strong, .es-hook-path, .es-event-tag { min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
+.es-hook-title:hover strong { color:var(--es-accent) }
+.es-hook-path { font:12px/18px var(--es-mono) }
+.es-event-tag { flex:none; max-width:51%; font-size:11px; line-height:18px; padding:0 6px; border-radius:5px; background:var(--es-tint) }
+.es-error, .es-issue { margin-top:8px; color:var(--dsw-alias-state-error-primary); overflow-wrap:anywhere; font-size:12px }
+.es-issue { display:flex; gap:5px; align-items:flex-start; line-height:18px; margin-right:5px } .es-issue svg { margin-top:2px }

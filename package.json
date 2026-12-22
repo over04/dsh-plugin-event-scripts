@@ -41,6 +41,7 @@
   },
   "dependencies": {
     "@types/node": "24.10.1",
+    "quickjs-emscripten": "0.32.0",
     "typescript": "5.9.3"
   },
   "devDependencies": {

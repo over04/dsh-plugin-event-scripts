@@ -1,0 +1,40 @@
+/* The drag box includes the inset above controls when the traffic lights move over the panel. */
+[data-platform=darwin] [data-sidebar-collapsed] .es-workbench { --es-clearance:var(--dsh-frame-top-clearance, 0px) }
+[data-platform=darwin] .es-empty-head { height:48px; margin-bottom:-48px; flex:none }
+@container studio (max-width:760px) {
+  .es-grid { display:flex } .es-grid > section { flex:1 }
+  .es-divider, .es-grid:not([data-pane=projects]) .es-projects, .es-grid:not([data-pane=files]) .es-files, .es-grid:not([data-pane=editor]) .es-editor { display:none }
+  .es-workbench .es-back { display:flex; min-width:32px; height:32px; justify-content:center; border-radius:8px }
+  .es-project-open, .es-file { min-height:42px; font-size:14px }
+  :is(.es-file,.es-project) [data-context-menu-trigger] { width:40px; height:40px; opacity:1 }
+  .es-head { min-height:48px; padding-inline:10px }
+}
+@media (max-width:520px) {
+  .es-modal.es-dialog { --es-pad:16px } .es-dialog-head { padding-block:12px }
+  .es-filter .es-search { flex-basis:100% } .es-modal input { font-size:16px }
+  .es-identity { padding:9px; gap:7px } .es-hooks { margin-top:14px }
+  .es-hook { padding:10px 4px 10px 10px } .es-hook .es-row { gap:5px }
+  .es-hook-title > .es-row { flex-wrap:wrap; row-gap:2px } .es-event-tag { max-width:100% }
+  .es-filter .es-picker { max-width:128px } .es-workspace-state { display:none }
+}
+@media (pointer:coarse) {
+  .es-workbench .es-icon,.es-modal .es-icon { width:36px; height:36px } .es-tab .es-x { width:28px; height:28px }
+  :is(.es-file,.es-project) [data-context-menu-trigger] { width:40px; height:40px }
+}
+
+/* Keep motion opt-out local, including the plugin’s portaled dialogs and menus. */
+:is(.es-workbench,.es-modal,.es-menu,[role=presentation]:has(> .es-modal),[role=alert]:has(.es-toast-icon)),
+:is(.es-workbench,.es-modal,.es-menu,[role=presentation]:has(> .es-modal)) :not(.cm-cursorLayer),
+:is(.es-workbench,.es-modal,.es-menu,[role=presentation]:has(> .es-modal)) *::before,
+:is(.es-workbench,.es-modal,.es-menu,[role=presentation]:has(> .es-modal)) *::after { animation:none !important; transition:none !important; scroll-behavior:auto !important }
+.es-toast-icon { display:flex }
+.es-toast-icon[data-level=success], .es-live[data-live=true]::before { color:var(--dsw-alias-state-success-primary) }
+.es-toast-icon[data-level=error] { color:var(--dsw-alias-state-error-primary) }
+.es-modal button.es-delete { background:var(--dsw-alias-state-error-primary); color:var(--dsw-alias-label-primary-foreground) }
+.es-file[data-cut=true] { opacity:.52 }
+.es-files .es-head [data-context-menu-trigger] { margin:0; justify-content:center; width:26px; height:28px }
+.es-nav { display:flex; flex:none; gap:18px; align-items:stretch; height:calc(42px + var(--es-clearance,0px)); padding:var(--es-clearance,0px) 16px 0; border-bottom:1px solid var(--es-line) }
+.es-nav button, .es-log-line, .es-levels button[aria-pressed] { color:var(--es-muted); display:flex; align-items:center; gap:6px; border:none; background:none; font:inherit; padding:0; cursor:pointer; text-align:left; min-width:0 }
+.es-nav button { font-size:14px; padding-inline:3px }
+.es-nav button[aria-pressed=true] { color:var(--dsw-alias-label-primary); font-weight:550; box-shadow:inset 0 -2px var(--es-accent) }
+.es-nav button:hover { color:var(--es-accent) }

@@ -1,20 +1,25 @@
 import { build } from 'esbuild'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { readFileSync } from 'node:fs'
+import { declarations } from './build/declarations.ts'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const banner = '// 由 npm run build 从 TypeScript 生成。\n'
 
+const realm = await build({
+  entryPoints:[join(root,'src/sandbox/sdk.ts')], bundle:true, write:false,
+  platform:'neutral', format:'iife', globalName:'SDK', target:'es2022', charset:'utf8',
+})
+
 await build({
-  entryPoints: { index: join(root, 'src/index.ts'), runner: join(root, 'src/host/runner.ts') },
+  entryPoints: { index: join(root, 'src/index.ts'), runner: join(root, 'src/host/isolation/runner.ts') },
   outdir: join(root, 'lib'),
   bundle: true,
-  define: { __HOOK_TYPES__: JSON.stringify(readFileSync(join(root, 'src/shared/hooks.d.ts'), 'utf8')) },
+  define: { __REALM__: JSON.stringify(realm.outputFiles[0].text), __HOOK_TYPES__: JSON.stringify(declarations(root)) },
   charset: 'utf8',
   format: 'esm',
   platform: 'node',
-  external: ['typescript'], // Loaded only in the compiler Worker, with its standard libraries.
+  external: ['typescript','quickjs-emscripten'],
   target: 'es2022',
   banner: { js: banner },
   minifySyntax: true,

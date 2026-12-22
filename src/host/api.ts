@@ -1,8 +1,12 @@
-import { command, problem } from '../shared/protocol.js'
-import type { Store } from './store.js'
-import type { Runtime } from './runtime.js'
+import { command, problem, type Workspace, type Hook } from '../shared/protocol.js'
+import type { Store } from './workspace/store.js'
+import type { Runtime } from './runtime/dispatch.js'
 
 export function route(store: Store, runtime: Runtime) {
+  function unbound(target:Workspace,h:Hook) {
+    runtime.observe({type:'hook.unbound',workspaceId:target.id,timestamp:Date.now(),
+      hookId:h.id,eventType:h.event,entry:h.entry},{target})
+  }
   const respond = (data: unknown, status = 200) => Response.json(data, { status, headers: { 'Cache-Control': 'no-store' } })
   return async (request: Request) => {
     if (request.method === 'GET' && request.headers.get('accept')?.includes('text/event-stream')) {
@@ -20,15 +24,45 @@ export function route(store: Store, runtime: Runtime) {
       const c = parsed.data
       await store.ready
       request.signal.throwIfAborted()
+      const before='id' in c ? store.list().find(w=>w.id===c.id) : undefined
       switch (c.op) {
         case 'list': return respond(store.list())
         case 'clearLogs': runtime.logs.clear(); return respond(true)
-        case 'files': return respond(await store.files(c.action))
+        case 'files': {
+          const {removed,...result}=await store.files(c.action)
+          const id=c.action.id
+          const target=result.catalog.find(w=>w.id===id)
+          if (target) for (const hook of removed) unbound(target,hook)
+          return respond(result)
+        }
         case 'tree': return respond(await store.tree(c.id))
         case 'read': return respond(await store.read(c.id, c.path))
-        case 'save': return respond(await store.save(c.id, c.path, c.revision, c.text))
-        case 'enter': return respond(await runtime.run(c.event, request.signal))
-        default: return respond(await store.change(c))
+        case 'compose': return respond(await runtime.compose(c.event,request.signal))
+        case 'commit': runtime.deliveries.accept(c.ticket,runtime.agent(c.sessionId)); return respond(true)
+        case 'save': {
+          const saved=await store.save(c.id,c.path,c.revision,c.text)
+          const target=store.list().find(ws=>ws.id===c.id)
+          if (target) runtime.observe({type:'editor.saved',workspaceId:c.id,path:c.path,revision:saved.revision,previousRevision:c.revision,timestamp:Date.now()},{target})
+          return respond(saved)
+        }
+        default: {
+          const result=await store.change(c)
+          const target=result.catalog.find(w=>w.id===result.id)
+          if (target) {
+            const base={workspaceId:target.id,timestamp:Date.now(),name:target.name}
+            if (c.op==='create') runtime.observe({...base,type:'workspace.created'},{target})
+            if (c.op==='rename' && before?.name!==target.name) runtime.observe({...base,type:'workspace.renamed',previous:before?.name??''},{target})
+            if (c.op==='workspace' && before?.enabled!==c.enabled) runtime.observe({...base,type:c.enabled?'workspace.enabled':'workspace.disabled'},{target})
+            const h='hookId' in c ? before?.hooks.find(h=>h.id===c.hookId) : target.hooks.find(h=>h.entry===result.entry)
+            if (h) {
+              const fact={workspaceId:target.id,timestamp:Date.now(),hookId:h.id,eventType:h.event,entry:h.entry}
+              if (c.op==='bind'||c.op==='add') runtime.observe({...fact,type:'hook.bound'},{target})
+              if (c.op==='unlink') unbound(target,h)
+              if (c.op==='enable' && h.enabled!==c.enabled && target.hooks.some(x=>x.id===h.id && x.enabled===c.enabled)) runtime.observe({...fact,type:c.enabled?'hook.manuallyEnabled':'hook.manuallyDisabled'},{target})
+            }
+          }
+          return respond(result)
+        }
       }
     } catch (error) { return respond({ error: problem(error) }, 400) }
   }
