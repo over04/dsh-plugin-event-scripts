@@ -1,9 +1,17 @@
-import { lstat, mkdir, readFile, readdir } from 'node:fs/promises'
+import { randomUUID } from 'node:crypto'
+import { lstat, mkdir, readFile, readdir, rename, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Tree } from '../../shared/protocol.js'
 import { editable, validPart } from '../../shared/path.js'
 
 export const maxBytes = 1024 * 1024
+
+export async function replace(path: string, data: string) {
+  const tmp = `${path}.${randomUUID()}.tmp`
+  await writeFile(tmp, data, { flag: 'wx', mode: 0o600 })
+  try { await rename(tmp, path) }
+  catch (error) { await unlink(tmp).catch(() => {}); throw error }
+}
 
 export async function directory(path: string, create = false) {
   if (create) await mkdir(path, { recursive: true, mode: 0o700 })

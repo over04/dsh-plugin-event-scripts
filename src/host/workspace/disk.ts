@@ -1,18 +1,13 @@
-import { createHash, randomUUID } from 'node:crypto'
-import { lstat, readFile, rename, unlink, writeFile } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { lstat, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { dshPath } from '@deepseek-ai/dsh-home-paths'
 import { registry, plugin, type Workspace } from '../../shared/protocol.js'
-import { directory, listFiles, maxBytes, readText, resolveFile } from './files.js'
+import { directory, listFiles, maxBytes, readText, replace, resolveFile } from './files.js'
+import { ensureSdk } from './sdk.js'
 import { contracts, initialize } from './template.js'
 const json = (value: unknown) => JSON.stringify(value, null, 2) + '\n'
 const revision = (text: string) => createHash('sha256').update(text).digest('hex')
-export async function replace(path: string, data: string) {
-  const tmp = `${path}.${randomUUID()}.tmp`
-  await writeFile(tmp, data, { flag: 'wx', mode: 0o600 })
-  try { await rename(tmp, path) }
-  catch (error) { await unlink(tmp).catch(() => {}); throw error }
-}
 
 export type Definition = Omit<Workspace,'root'>
 
@@ -38,6 +33,7 @@ export class WorkspaceDisk {
     let items:Definition[]=[]
     await directory(this.root, true)
     await directory(join(this.root, 'workspaces'), true)
+    await ensureSdk(this.root)
     try {
       if (!(await lstat(this.registry)).isFile()) throw Error('工作区索引无效')
       items = registry.parse(JSON.parse(await readFile(this.registry, 'utf8')))

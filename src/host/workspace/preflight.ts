@@ -5,7 +5,8 @@ import { z } from 'zod'
 import { problem, type Hook } from '../../shared/protocol.js'
 import { compileProject } from '../isolation/worker.js'
 import type { DebugLogs } from '../diagnostics/logs.js'
-import { replace, type WorkspaceDisk, type Definition } from './disk.js'
+import type { WorkspaceDisk, Definition } from './disk.js'
+import { replace } from './files.js'
 
 const output=z.array(z.strictObject({id:z.uuid(),code:z.string().min(1).max(8*1024*1024)}))
 const checks=z.strictObject({failures:z.array(z.strictObject({id:z.uuid(),error:z.string()})),verified:output})

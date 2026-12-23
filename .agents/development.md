@@ -35,7 +35,7 @@
 
 ### 校验、停用与恢复
 
-1. **创建**：脚本工作区是默认关闭的 [Node.js npm 项目](../src/host/workspace/template.ts)。本地 SDK 包提供运行声明和模拟工具，工作台按照入口及事件生成 `sdk/bindings.d.ts`。`npm run check` 校验类型和绑定，`npm run build` 输出 `dist/`，`npm test` 运行项目自带测试，新建工作区不预置示例用例。
+1. **创建**：脚本工作区是默认关闭的 [Node.js npm 项目](../src/host/workspace/template.ts)。插件启动时在数据目录的 `node_modules/dsh-event-scripts` [按需更新共享 SDK](../src/host/workspace/sdk.ts)，Node.js 和 VS Code 从 `workspaces/<id>` 向上解析。项目内的 `sdk/` 只生成 `bindings.d.ts`，按包名导入类型，记录本项目的入口与事件。`npm run check` 校验类型和绑定，`npm run build` 输出 `dist/`，`npm test` 运行项目自带测试，新建工作区不预置示例用例。
 2. **手动开启**：[Preflight](../src/host/workspace/preflight.ts) 先建立递归文件通知，再让 [编译 Worker](../src/host/isolation/compiler.ts) 检查启用入口、可达模块、默认导出和 SDK 参数类型。esbuild 将各入口的本地代码和 npm 依赖打包成独立 ESM，单入口上限 8 MiB。整个项目 60 秒超时，编译失败或期间发生编辑都不激活。插件不调用项目脚本或加载其构建配置。
 3. **生效**：受控构建产物在编辑目录外保存。重启仅恢复已开启项目最后一次确认的构建，不重新编译离线编辑。[Store.prepare](../src/host/workspace/store.ts) 只查当前活动构建，不轮询、遍历文件树或逐调用检查依赖时间。
 4. **首次变化**：原生 `fs.watch` 的项目级通知撤销该次构建、关闭监听、取消在途进程、注销命令并持久化关闭状态。监听失败同样关闭。工作台内文件操作也直接执行停用。Hook 开关保留，重启或运行测试不自动打开关闭中的工作区。每个观察事件、确认票据和等待空闲的续发都绑定到触发时的构建。即使随后重新开启，旧任务仍失效。
@@ -49,7 +49,7 @@
 - **观察事件**：[会话状态](../src/host/bridge/session-activity.ts)跨轮次跟踪用户驱动的 `running`、`idle` 与最近已知容量。混合批次逐条识别来源，只有真实用户消息触发消息观察。纯派生批次不创建观察链。
 - **模型**：[模型目录](../src/host/platform/models.ts)按服务方及模型标识查询容量，未知为 `null`，目录变动后重新查询。[历史步骤](../src/host/platform/history.ts)按实际请求路由更新锁定模型，不改写先前步骤。
 - **构建与加载**：[构建脚本](../scripts/build.ts) 输出 Host、编译 Worker、Node 子进程入口三个 ESM 和 Web IIFE。React 与 UI 组件由 DSH 模块加载器提供，CodeMirror、协议校验和路径助手随构建打包。
-- **脚本环境**：[沙箱入口](../src/sandbox/sdk.ts) 装配事件专属函数与领域对象。[执行器](../src/host/isolation/process.ts) 要求 `sandbox.confine` 生成只读命令，叠加 Node 权限模型，不继承宿主凭据或预加载选项。独立 [子进程](../src/host/isolation/runner.ts) 通过标准流传输有界 JSON 消息，脚本通过[消息执行器](../src/host/runtime/execute.ts)读写受限资源。构建时将[领域声明](../src/shared/hooks.d.ts)合并成用户项目独立文件。
+- **脚本环境**：[沙箱入口](../src/sandbox/sdk.ts) 装配事件专属函数与领域对象。[执行器](../src/host/isolation/process.ts) 要求 `sandbox.confine` 生成只读命令，叠加 Node 权限模型，不继承宿主凭据或预加载选项。独立 [子进程](../src/host/isolation/runner.ts) 通过标准流传输有界 JSON 消息，脚本通过[消息执行器](../src/host/runtime/execute.ts)读写受限资源。构建时将[领域声明](../src/shared/hooks.d.ts)同时提供给共享包和编译 Worker。Worker 使用内置声明校验签名，运行时仍由沙箱提供 `Content`，不执行磁盘上的模拟工具。
 - **服务与项目**：[宿主平台层](../src/host/platform/catalogs.ts)读取命令描述和项目成员。项目按成员关系匹配，项目关闭事件只提供摘要。绑定、会话和项目各自维护状态与有时限的缓存。
 - **投递**：[组装层](../src/host/delivery/materialize.ts)校验消息、原件和媒体；仅在返回 `null` 时接收发送意图。单次最多 8 条，文本合计 64 KiB。客户端草稿有上传回执时，原件交给 `prompt.beforeSend` 处理。
 - **续发**：[队列](../src/host/delivery/queue.ts)为每条消息分配标识和独立来源。`after_success` 要求同一条消息已领取、写入、收到未中断回答且轮次正常结束，等驱动空闲再续发。派生输入和历史记录不重入用户处理链。去重保留最近一小时内的 8192 条记录，达到上限时淘汰最早记录。

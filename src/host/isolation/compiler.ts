@@ -46,10 +46,10 @@ async function compile(input: unknown) {
   const verified: {id:string; code:string}[] = []
   const {root,hooks}=input
   const entries = new Map<string, string>()
-  const types = join(root,'sdk','index.d.ts')
+  const types = join(root,'.dsh-sdk.d.mts')
   const nodeTypes=dirname(dirname(createRequire(import.meta.url).resolve('@types/node/package.json')))
   const manifest=JSON.parse(await readText(await resolveFile(root,'package.json')))
-  if (manifest.type!=='module'||manifest.dependencies?.['dsh-event-scripts']!=='file:./sdk') throw Error('项目缺少标准 npm 配置')
+  if (manifest.type!=='module') throw Error('项目缺少标准 npm 配置')
   for (const {id, entry} of hooks) {
     try {
       const path = await resolveFile(await directory(root), entry)
@@ -71,7 +71,9 @@ async function compile(input: unknown) {
   const signatures = names.map(name =>
     `export type ${name.replace('.', '_')} = (...args: Parameters<import('dsh-event-scripts').Handler<'${name}'>>) => void`).join('\n')
   const host = ts.createCompilerHost(options)
-  const read = host.readFile
+  // Resolve the bundled contract even if a local package shadows the SDK in node_modules.
+  const {readFile:read, fileExists} = host
+  host.fileExists = path => resolve(path) === types || fileExists(path)
   host.readFile = path => resolve(path) === contract ? signatures : resolve(path) === types ? __HOOK_TYPES__ : read(path)
   const program = ts.createProgram([...entries.values(),contract], options, host)
   const checker = program.getTypeChecker()
