@@ -1,9 +1,8 @@
 ---
 name: event-scripts
-description: 用 DSH「事件脚本」编写、绑定或调试 TypeScript Hook 时使用，包括拦截输入、改写提示词和自定义斜杠命令。
+description: 在 DSH「事件脚本」工作区编写、修改或排查 TypeScript Hook 时使用。
 ---
 
-1. **绑定**：请用户在「事件脚本 → 工作台」新建或选中脚本工作区。新 Hook 在「编辑工作区 → 添加 Hook」选事件、创建或绑定文件，再点「在 DSH 中打开」。
-2. **编写**：读 `sdk/bindings.d.ts` 找入口，勿手改绑定。按 `dsh-event-scripts` 的 `Handler<'事件名'>` 模板默认导出异步函数。
-3. **返回**：`input.enter` 仅回车，`input.beforeSubmit` 覆盖回车和按钮，`prompt.beforeSend` 在发给模型前。三者可改 `text`，返回 `event` 放行、`null` 拦截。`command.invoked` 成功返回 `null`，其余事件只读。
-4. **验证**：文件变更会关闭工作区。保存后请用户确认 Hook 已勾选，手动开启工作区总开关，触发一次，在「调试」按 Hook 查看 `ctx.get_run().log.info(...)` 日志。
+1. **工作目录**：从「事件脚本 → 工作台 → 在 DSH 中打开」进入目标脚本工作区，只在这里改代码。根目录为 `$DSH_HOME/data/dsh-plugin-event-scripts/workspaces/<id>/`（`DSH_HOME` 默认 `~/.dsh`）。
+2. **SDK**：从工作区根目录读 `../../node_modules/dsh-event-scripts/index.d.ts`。查 `EventData` 选事件，按 `EventOf`、`Context` 和 `Handler` 编写脚本。
+3. **项目简介**：每个工作区是独立的 Node.js + TypeScript 项目。事件触发时，插件调用绑定入口默认导出的异步函数。新入口放 `src/hooks/`，共用代码放 `src/utils/`。工作台生成的 `sdk/bindings.d.ts` 记录事件与入口的对应关系，勿手改。
