@@ -1,0 +1,125 @@
+import { randomUUID } from 'node:crypto'
+import { parseArgs } from 'node:util'
+import { homedir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { lstat, mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
+
+const data = resolve(process.env.DSH_HOME?.trim() || join(homedir(), '.dsh'), 'data', 'dsh-plugin-event-scripts')
+const index = join(data, 'projects.json')
+const sdk = join(data, 'node_modules/dsh-event-scripts/index.d.ts')
+const root = w => join(data, 'workspaces', w.id)
+const asset = file => readFile(new URL(`../assets/${file}.txt`, import.meta.url), 'utf8')
+const create = (file, text) => writeFile(file, text, { flag: 'wx', mode: 0o600 })
+const help = [
+  'list',
+  'create --workspace <工作区名>',
+  'add --workspace <工作区名> --hook <Hook名> --event <事件> --file <文件名> [--command <命令名>]',
+  'bind --workspace <工作区名> --hook <Hook名> --event <事件> --file <已有文件相对路径> [--command <命令名>]',
+].map(s => `node scripts/workspace.mjs --action ${s}`).join('\n')
+
+async function replace(file, body) {
+  const tmp = `${file}.${randomUUID()}.tmp`
+  await create(tmp, body)
+  try { await rename(tmp, file) } catch (error) { await unlink(tmp); throw error }
+}
+
+async function catalog() {
+  try {
+    if (!(await lstat(index)).isFile()) throw Error('工作区索引不是普通文件')
+    const items = JSON.parse(await readFile(index, 'utf8'))
+    if (!Array.isArray(items) || items.some(w => !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(w.id) || !Array.isArray(w.hooks))) throw Error('工作区索引格式错误')
+    return items
+  } catch (error) { if (error.code === 'ENOENT') return []; throw error }
+}
+
+async function directory(path) {
+  if (!(await lstat(path)).isDirectory()) throw Error(`不是普通目录：${path}`)
+  return path
+}
+
+async function init(w) {
+  const dir = root(w)
+  await mkdir(dir, {mode:0o700})
+  for (const part of ['src/hooks','src/utils','sdk']) await mkdir(join(dir,part), {recursive:true,mode:0o700})
+  await create(join(dir,'package.json'), (await asset('package.json')).replace('<id>',w.id))
+  await create(join(dir,'tsconfig.json'), await asset('tsconfig.json'))
+  await create(join(dir,'sdk/bindings.d.ts'), await asset('bindings.d.ts'))
+  await create(join(dir,'.npmrc'), 'cache=.npm-cache\n')
+  await create(join(dir,'.gitignore'), 'node_modules/\ndist/\n.npm-cache/\n')
+}
+
+async function hook(w, op, name, event, file, commandName, all, save) {
+  const types = await readFile(sdk,'utf8')
+  const events = types.match(/export interface EventData\s*\{([\s\S]*?)\n\}/)?.[1] ?? ''
+  if (!events.includes(`'${event}':`) || !/^[a-zA-Z]+[.][a-zA-Z]+$/.test(event)) throw Error('请根据 SDK 指定有效事件')
+  if (event === 'command.invoked') {
+    if (!/^[a-z][a-z0-9_-]{0,47}$/.test(commandName ?? '')) throw Error('请指定不含 / 的命令名')
+    if (all.some(p=>p.hooks.some(h=>h.commandName===commandName))) throw Error('命令名称已绑定')
+  } else if (commandName !== undefined) throw Error('该事件不需要命令名')
+  const fresh = op === 'add'
+  const stem = file.replace(/\.ts$/i, '')
+  if (fresh && (!/^[\p{L}\p{N}_-][\p{L}\p{N}_.-]{0,79}$/u.test(stem) || /\.(d|ts)?$/i.test(stem))) throw Error('请指定有效的文件名')
+  const entry = fresh ? `src/hooks/${stem}.ts` : file
+  const parts = entry.split('/')
+  if (!/\.m?ts$/.test(entry) || /\.d\.m?ts$/.test(entry) || parts.some(p=>!p || p.startsWith('.') || p==='node_modules' || /[\\:\x00-\x1f]/.test(p))) throw Error('请输入工作区内的 TypeScript 相对路径')
+  if (w.hooks.some(h=>h.entry===entry)) throw Error('入口已绑定')
+  const dir = await directory(root(w))
+  let parent = dir
+  for (const part of parts.slice(0,-1)) parent = await directory(join(parent,part))
+  const bindings = join(await directory(join(dir,'sdk')), 'bindings.d.ts')
+  if (!(await lstat(bindings)).isFile()) throw Error('找不到绑定声明')
+  const previous = await readFile(bindings,'utf8')
+  const target = join(dir,entry)
+  if (fresh) {
+    const writable = types.match(/export type Editable = (.*)/)?.[1].includes("'" + event + "'")
+    const body = event==='command.invoked' ? 'return null' : writable ? 'return event' : 'ctx.get_run().log.info(event.type)'
+    await create(target, ["import type { Handler } from 'dsh-event-scripts'", "", `const handler: Handler<'${event}'> = async (event, ctx) => {`, `  ${body}`, "}", "", "export default handler", ""].join("\n"))
+  } else {
+    const stat = await lstat(target)
+    if (!stat.isFile() || stat.nlink!==1 || stat.size>1048576) throw Error('请选择不超过 1 MiB 的普通文件')
+  }
+  w.enabled = false
+  w.hooks.push({id:randomUUID(),name,event,entry,enabled:true,...(commandName ? {commandName} : {})})
+  try {
+    const header = (await asset('bindings.d.ts')).trimEnd()
+    const lines = w.hooks.map((h,i)=>`export type Hook${i} = Check<Handler<'${h.event}'>, typeof import(${JSON.stringify("../"+h.entry)}).default>`)
+    await replace(bindings, [header,...lines, ""].join("\n"))
+    try { await save() } catch (error) { await replace(bindings,previous); throw error }
+  } catch (error) { if (fresh) await unlink(target); throw error }
+  return target
+}
+
+async function main(args) {
+  const text = {type:'string'}
+  const {values} = parseArgs({args, strict:true, allowPositionals:false,
+    options:{action:text, workspace:text, hook:text, event:text, file:text, command:text, help:{type:'boolean'}},
+  })
+  if (values.help) return console.log(help)
+  const {action:op, workspace, hook:name, event, file, command:commandName} = values
+  if (!['list','create','add','bind'].includes(op)) throw Error(help)
+  if (op==='list' && Object.keys(values).length!==1) throw Error(help)
+  if (op==='create' && Object.keys(values).length!==2) throw Error(help)
+  const all = await catalog()
+  if (op === 'list') return {sdk,workspaces:all.map(w=>({...w,root:root(w)}))}
+  const valid = s => s && s===s.trim() && s.length<=80 && !/[\x00-\x1f]/.test(s)
+  if (!valid(workspace)) throw Error(help)
+  const w = all.find(p=>p.name===workspace)
+  const save = () => replace(index, JSON.stringify(all,null,2)+'\n')
+  if (op==='create') {
+    if (w) throw Error('工作区已存在')
+    await mkdir(join(data,'workspaces'),{recursive:true,mode:0o700})
+    await directory(join(data,'workspaces'))
+    const item = {id:randomUUID(),name:workspace,enabled:false,hooks:[]}
+    await init(item); all.push(item); await save()
+    return {root:root(item),sdk}
+  }
+  if (!w) throw Error('找不到指定的工作区')
+  if (!valid(name) || !event || !file) throw Error(help)
+  await directory(join(data,'workspaces'))
+  return {root:root(w),sdk,entry:await hook(w,op,name,event,file,commandName,all,save)}
+}
+
+try {
+  const result = await main(process.argv.slice(2))
+  if (result) console.log(JSON.stringify(result,null,2))
+} catch (error) { console.error(error.message); process.exitCode=1 }
