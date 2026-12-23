@@ -142,7 +142,7 @@ async function main(args) {
   if (op==='edit' && !['new-name','event','file','command','enabled'].some(key=>key in values)) throw Error('请指定要修改的内容')
   const all = await catalog()
   const w = all.find(p=>p.name===workspace)
-  if (op==='list' && workspace===undefined) return {sdk,workspaces:all.map(w=>({...w,root:root(w)}))}
+  if (op==='list' && workspace===undefined) return {workspaces:all.map(w=>({...w,root:root(w)}))}
   if (!valid(workspace)) throw Error('请用 --workspace 指定工作区名称')
   const save = () => replace(index, JSON.stringify(all,null,2)+'\n')
   if (op==='create') {
@@ -154,7 +154,7 @@ async function main(args) {
     return {root:root(item),sdk}
   }
   if (!w) throw Error('找不到指定的工作区')
-  if (op==='list') return {sdk,workspaces:[{...w,root:root(w)}]}
+  if (op==='list') return {workspaces:[{...w,root:root(w)}]}
   if (op==='rename') {
     const next = values['new-name']
     if (!valid(next)) throw Error('请用 --new-name 指定新名称')
