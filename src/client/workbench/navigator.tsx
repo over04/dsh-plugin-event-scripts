@@ -21,8 +21,7 @@ export function Projects({studio,menu}: {studio: Studio; menu:MenuProps}) {
           {w.hooks.some(h => h.error) ? <ui.IconWarningTriangleOutlineRegular size={16} className="es-danger"/> : <ui.IconCodeOutlineRegular size={16}/>}
           <span>{w.name}</span></button>
         <WorkspaceSwitch studio={studio} ws={w}/>
-        {more ?? <ui.Button type="button" className="es-icon" size="sm" variant="ghost" aria-label={`${w.name} 的操作`} onClick={() => studio.settings(w.id)}>
-          <ui.IconSettingsOutlineRegular size={16}/></ui.Button>}
+        {more}
       </div>
     })}
       {!filtered.length && !studio.loading && <div className="es-note">{studio.catalog.length ? '没有匹配的工作区' : '暂无工作区'}</div>}

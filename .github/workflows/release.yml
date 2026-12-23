@@ -18,7 +18,7 @@ jobs:
     uses: over04/plugin-index/.github/workflows/publish.yml@main
     with:
       channel: ${{ inputs.channel }}
-      runtime: 'lib/index.js,lib/client.js,lib/runner.js,cordis.patch.yml,locale/zh.json,locale/en.json,docs/icon.svg,package.json,package-lock.json'
+      runtime: 'lib/index.js,lib/client.js,lib/runner.js,lib/compiler.js,cordis.patch.yml,locale/zh.json,locale/en.json,docs/icon.svg,package.json,package-lock.json'
       test: 'npm test'
     secrets:
       DSH_INDEX_SYNC_TOKEN: ${{ secrets.DSH_INDEX_SYNC_TOKEN }}

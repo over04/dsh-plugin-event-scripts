@@ -1,13 +1,12 @@
 import type { DebugLogs } from '../diagnostics/logs.js'
 import type { Definition } from './disk.js'
-import type { Preflight } from './preflight.js'
 
 export type Synchronize = () => ReadonlyMap<string,string>
 
 /** Run native registrations under the same write lock that publishes the binding catalog. */
 export class Registrations {
   private readonly listeners=new Set<Synchronize>()
-  constructor(private preflight:Preflight,private logs:DebugLogs,private notify:(text:string)=>void) {}
+  constructor(private logs:DebugLogs,private notify:(text:string)=>void) {}
 
   watch(sync:Synchronize,cleanup:()=>void) {
     this.listeners.add(sync)
@@ -24,7 +23,6 @@ export class Registrations {
         if (!error || !hook.enabled) continue
         hook.enabled=false
         hook.error=error.slice(0,1000)
-        this.preflight.forget(hook.id)
         this.logs.append(workspace,hook,'runtime','error',hook.error)
         this.notify(`注册失败，已停用 Hook · ${workspace.name} / ${hook.name}：${hook.error}`)
         changed=true

@@ -12,7 +12,7 @@ import { route } from './host/api.js'
 
 export const name = plugin
 interface Context extends AgentEvents {
-  get?<K extends keyof Services>(key:K):Services[K]
+  get<K extends keyof Services>(key:K):Services[K]
   logger: Logger
   effect(install: () => () => unknown, label: string): void
   inject(keys:['commands'],ready:(ctx:Context & {commands:CommandService})=>void):void
@@ -27,25 +27,28 @@ export function apply(ctx: Context) {
   const warn = (error: unknown) => ctx.logger.warn(`[${name}] ${problem(error)}`)
   const notifications = new Notifications()
   const logs = new DebugLogs()
-  const store = new Store(warn, text => notifications.failure(text), logs)
+  const store = new Store(warn, (text,changed) => changed
+    ? notifications.send(null,{level:'warning',text:text.slice(0,500),holdMs:2200})
+    : notifications.failure(text), logs)
   void store.ready.catch(warn)
   const runtime = new Runtime(store, ctx.logger, notifications, logs, {
-    get attachments() { return ctx.get?.('attachments') },
-    get workingDirectory() { return ctx.get?.('workingDirectory') },
-    get commands() { return ctx.get?.('commands') },
-    get workspaceRegistry() { return ctx.get?.('workspaceRegistry') },
-    get agents() { return ctx.get?.('agents') },
-    get llm() { return ctx.get?.('llm') },
+    get sandbox() { return ctx.get('sandbox') },
+    get attachments() { return ctx.get('attachments') },
+    get workingDirectory() { return ctx.get('workingDirectory') },
+    get commands() { return ctx.get('commands') },
+    get workspaceRegistry() { return ctx.get('workspaceRegistry') },
+    get agents() { return ctx.get('agents') },
+    get llm() { return ctx.get('llm') },
   })
   ctx.effect(() => {
     const release = listen(ctx, runtime, warn)
     return () => { release(); runtime.dispose() }
   }, `${name}: prompt lifecycle`)
   ctx.inject(['commands'],scope=>{
-    if (scope.commands) scope.effect(()=>registerCommands(scope.commands,store,runtime,warn),`${name}: commands`)
+    scope.effect(()=>registerCommands(scope.commands,store,runtime,warn),`${name}: commands`)
   })
   ctx.inject(['workspaceRegistry'],scope=>{
-    if (scope.workspaceRegistry) scope.effect(()=>observeProjects(scope,runtime,scope.workspaceRegistry),`${name}: projects`)
+    scope.effect(()=>observeProjects(scope,runtime,scope.workspaceRegistry),`${name}: projects`)
   })
   // DSH Connection owns authentication, owner access and origin checks.
   ctx.inject(['connection'], scope => scope.effect(() => scope.connection.fetch.register({

@@ -15,6 +15,7 @@ test('状态以绑定和会话分区，条件写入拒绝旧值，重挂载只�
     `if(!failed) throw Error('cas')`,
     `await shared.set('n',Number(anySession?.value??0)+1);await cache.set('n',true,{ttl_ms:60000});return event`,
   ])
+  await h.enable()
   const read=async sessionId=>(await h.op('compose',{event:submission({sessionId})})).text
   assert.equal(await read('a'),'0:0:false',JSON.stringify(h.warnings))
   assert.equal(await read('a'),'1:1:true');assert.equal(await read('b'),'0:2:false')
@@ -37,6 +38,7 @@ test('项目按成员分区，项目移除后只读摘要不能读目录或会�
     `const project=ctx.get_project();if ('get_session' in ctx||'root' in project) throw Error('scope')`,
     `ctx.get_run().log.warn(project.name)`,
   ])
+  await h.enable()
   const call=async sessionId=>(await h.op('compose',{event:submission({sessionId})})).text
   assert.equal(await call('one'),'new',JSON.stringify(h.warnings));assert.equal(await call('two'),'one')
   assert.equal(await call('other'),'none')

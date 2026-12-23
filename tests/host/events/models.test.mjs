@@ -38,6 +38,7 @@ test('同名模型按服务方精确读取并缓存容量，未知保持 null，
     `const models=ctx.get_settings().get_models()`,
     `event.text=models.map(m=>m.provider_id+':'+m.context_limit).join('|');return event`,
   ])
+  await h.enable()
   const run=async()=>assert.equal((await h.op('compose',{event:submission()})).text,'a:null|b:32768')
   await run();await run();assert.equal(lookups,2)
   h.listeners.get('llm/models-updated')()

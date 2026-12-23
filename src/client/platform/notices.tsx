@@ -15,7 +15,9 @@ export function ScriptNotices({sessions}: {sessions:{ binding(id:string): unknow
       if (!parsed.success || (parsed.data.sessionId !== null && !sessions.binding(parsed.data.sessionId))) return
       if (parsed.data.sessionId === null) window.dispatchEvent(new Event('es:hook-disabled'))
       const next = { ...parsed.data, id:++sequence.current }
-      setQueue(old => old.length < 5 ? [...old,next] : [...old.slice(0,4),next])
+      setQueue(old => next.sessionId===null && next.level==='error'
+        ? [next,...old.filter(item=>item.level!=='warning').slice(0,4)]
+        : [...old.slice(-4),next])
     }
     return () => source.close()
   }, [sessions])

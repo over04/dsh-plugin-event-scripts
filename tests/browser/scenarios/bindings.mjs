@@ -18,8 +18,7 @@ export async function checkBindings({ page, btn, field, text, modal, more, toggl
   await btn('筛选状态').click()
   await text('全部状态').click()
   const master = '启用工作区 会话事件已改名'
-  await toggle(master).click()
-  await modal.getByRole('switch',{name:master,checked:false}).waitFor()
+  assert.equal(await toggle(master).isChecked(),false)
   assert.equal(await toggle('启用 发送前处理').isChecked(),false)
   assert.equal(await toggle('启用 回车提交').isChecked(),true)
   await toggle(master).click()
@@ -42,4 +41,6 @@ export async function checkBindings({ page, btn, field, text, modal, more, toggl
   await modal.waitFor({state:'hidden'})
   assert.match(await editor.innerText(),/event.mode = 'queue'/)
   await page.getByRole('tab',{name:'on-enter.ts'}).click()
+  await page.getByRole('switch',{name:master,checked:false}).click()
+  await page.getByRole('switch',{name:master,checked:true}).waitFor()
 }

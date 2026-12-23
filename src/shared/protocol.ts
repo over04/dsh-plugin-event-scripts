@@ -39,8 +39,9 @@ export type FileAction = z.infer<typeof fileAction>
 export const isEntry = (value: string) => /\.m?ts$/.test(value) && !/\.d\.m?ts$/i.test(value) && value.split('/').every(validPart)
 const entry = path.refine(isEntry, '请选择工作区内的 TypeScript 脚本')
 const commandName=z.string().trim().regex(/^[a-z][a-z0-9_-]{0,47}$/, '命令名称仅支持小写字母、数字、短横线和下划线').optional()
-const hook = z.object({ id, name, event, commandName, enabled: z.boolean(), entry, error: z.string().optional() })
-const workspace = z.object({ id, name, enabled: z.boolean().default(true), hooks: z.array(hook) })
+const hook = z.strictObject({ id, name, event, commandName, enabled: z.boolean(), entry, error: z.string().optional() })
+  .refine(h => (h.event === 'command.invoked') === !!h.commandName, '命令绑定格式无效')
+const workspace = z.strictObject({ id, name, enabled: z.boolean(), hooks: z.array(hook) })
 export const registry = z.array(workspace)
 export const catalog = z.array(workspace.extend({ root: z.string() }))
 export type Workspace = z.infer<typeof catalog>[number]

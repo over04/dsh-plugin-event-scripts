@@ -12,6 +12,7 @@ test('原生图片及文件按原件身份拆分，确认对应回答成功后�
     `submission.send(new Content('图',content.get_images()[0]))`,
     `submission.send(content.get_files()[0]); return null`,
   ])
+  await h.enable()
   const image={type:'image',attachment:{attachmentId:'a',name:'a.png',mediaType:'image/png',bytes:2,width:1,height:1}}
   const file={type:'file',attachment:{attachmentId:'f',name:'a.pdf',bytes:3}}
   const original={id:'orig',role:'user',source:{kind:'user'},content:[image,file]}
@@ -58,6 +59,7 @@ test('媒体和 @ 引用：原生准入保留内容顺序，文本命令不执�
     `if (content.get_references().length!==2) throw Error('refs')`,
     `submission.send(content);return null`,
   ])
+  await h.enable()
   const event=submission()
   const {ticket}=await h.op('compose',{event})
   assert.ok(ticket,JSON.stringify(h.warnings))

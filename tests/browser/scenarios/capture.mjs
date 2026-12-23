@@ -26,6 +26,8 @@ export async function hookImages({ page, shot, btn, field, panel, modal, rpc }) 
     await modal.getByRole('switch',{name,exact:true,checked:false}).waitFor()
     await page.mouse.move(0,0)
   }
+  await modal.getByRole('switch',{name:'启用工作区 会话事件'}).click()
+  await modal.getByRole('switch',{name:'启用工作区 会话事件',checked:true}).waitFor()
   await disable('启用 记录响应')
   await shot('hook-switches',modal)
   await page.setViewportSize({width:390,height:844})

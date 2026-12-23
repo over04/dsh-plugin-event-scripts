@@ -1,5 +1,5 @@
 import {z} from 'zod'
-import {workerTask} from '../isolation/worker.js'
+import {runProcess, type ProcessSandbox} from '../isolation/process.js'
 import type { ScriptEvent } from '../../shared/hooks.js'
 import { logLevel, notice, problem, type Hook, type Workspace } from '../../shared/protocol.js'
 import type { Snapshot } from '../../shared/wire.js'
@@ -10,6 +10,7 @@ import type {Store} from '../workspace/store.js'
 
 export class HandlerException extends Error {}
 const message=z.discriminatedUnion('kind',[
+  z.object({kind:z.literal('failure'),text:z.string().max(4096)}),
   z.object({kind:z.literal('exception'),text:z.string().max(4096)}),
   z.object({kind:z.literal('result'),value:z.unknown().optional(),plan:z.unknown().optional()}),
   z.object({kind:z.literal('rpc'),seq:z.int().positive(),body:z.string().max(131072)}),
@@ -21,14 +22,15 @@ export type Logger=Record<'info'|'warn'|'error',(text:string)=>void>
 
 export class Executor {
   private readonly storage=new Storage()
-  constructor(private store:Store,private logger:Logger,private notifications:Notifications,private logs:DebugLogs) {}
-  execute(ws:Workspace,hook:Hook,event:ScriptEvent,snapshot:Snapshot,signal:AbortSignal):Promise<Result> {
+  constructor(private store:Store,private logger:Logger,private notifications:Notifications,private logs:DebugLogs,private services:{sandbox?:ProcessSandbox}) {}
+  execute(ws:Workspace,hook:Hook,event:ScriptEvent,snapshot:Snapshot,code:string,signal:AbortSignal):Promise<Result> {
     const sid='sessionId' in event ? event.sessionId : undefined
     const lease=new AbortController()
     const active=AbortSignal.any([signal,lease.signal])
-    return workerTask<Result>({entry:hook.entry,event,snapshot},signal,15,(value,reply)=>{
+    return runProcess<Result>(this.services.sandbox,{code,event,snapshot},signal,(value,reply)=>{
       const msg=message.parse(value)
       if (msg.kind==='result') return {result:msg}
+      if (msg.kind==='failure') throw Error(msg.text)
       if (msg.kind==='exception') throw new HandlerException(msg.text)
       if (msg.kind==='rpc') {
         const respond=(value:unknown)=>reply({seq:msg.seq,body:JSON.stringify(value)})

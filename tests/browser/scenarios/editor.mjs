@@ -21,6 +21,10 @@ export async function createScripts({ page, btn, field, text, editor }) {
   await editor.click()
   await page.keyboard.press('ControlOrMeta+s')
   await text('文件已保存').waitFor()
+  const master=page.getByRole('switch',{name:'启用工作区 会话事件',exact:true})
+  assert.equal(await master.isChecked(),false)
+  await master.click()
+  await page.getByRole('switch',{name:'启用工作区 会话事件',checked:true}).waitFor()
   const transformed = await page.evaluate(async () => {
     const res = await fetch('/api/dsh-plugin-event-scripts',{method:'POST', headers:{'Content-Type':'application/json'},
       body:JSON.stringify({op:'compose',event:{type:'input.beforeSubmit',source:'enter',submissionId:crypto.randomUUID(),mode:'steer',sessionId:'demo',text:'A',timestamp:1,attachmentCount:0}})})

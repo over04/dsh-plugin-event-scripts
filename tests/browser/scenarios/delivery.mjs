@@ -45,6 +45,7 @@ export async function checkDelivery({page}, {trace, record, expect, releaseFirst
       }`
       await rpc({op:'save',id,path:hook.entry,revision:file.revision,text})
     }
+    await rpc({op:'workspace',id,enabled:true})
   })
   await page.getByText('新会话',{exact:true}).first().click()
   const composer = page.locator('[data-composer-input][contenteditable=true]').first()

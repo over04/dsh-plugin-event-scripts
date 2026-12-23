@@ -7,6 +7,7 @@ test('同一会话只在空闲后按顺序交给原生队列，前一次同步�
   const h=await host(t)
   const {agent,pre,sent}=testAgent(h)
   await bindSource(h,'prompt.beforeSend','replace',[`ctx.get_run().submission.send('re:'+event.text)`, `return null`])
+  await h.enable()
   const idle=Promise.withResolvers(), nextIdle=Promise.withResolvers()
   agent.status='running'
   agent.whenIdle=()=>sent.length ? nextIdle.promise : idle.promise
@@ -30,6 +31,7 @@ test('首步纯拦截后唤醒剩余脚本消息，派生输入仍跳过脚本',
   const h=await host(t)
   const {agent,pre}=testAgent(h)
   await bindSource(h,'prompt.beforeSend','stop',[`return null`])
+  await h.enable()
   let wakes=0
   agent.wakeDriver=()=>{wakes++}
   const child=message('child',name)
@@ -48,6 +50,7 @@ test('释放代理后不执行仍在等待的替换',async t=>{
   const h=await host(t)
   const {agent,pre,sent}=testAgent(h)
   await bindSource(h,'prompt.beforeSend','replace',[`ctx.get_run().submission.send('B');return null`])
+  await h.enable()
   const gate=Promise.withResolvers()
   agent.whenIdle=()=>gate.promise
   await pre([message('A')])

@@ -4,13 +4,10 @@ import { join } from 'node:path'
 import { dshPath } from '@deepseek-ai/dsh-home-paths'
 import { registry, plugin, type Workspace } from '../../shared/protocol.js'
 import { directory, listFiles, maxBytes, readText, resolveFile } from './files.js'
-
-declare const __HOOK_TYPES__: string
+import { contracts, initialize } from './template.js'
 const json = (value: unknown) => JSON.stringify(value, null, 2) + '\n'
 const revision = (text: string) => createHash('sha256').update(text).digest('hex')
-// Replace only generated declarations. User-edited files are never overwritten.
-const originalTypes = '080909b58588ab51d07cc1f0a1370a49135a21f32fe7a518166388ed96e940fa'
-async function replace(path: string, data: string) {
+export async function replace(path: string, data: string) {
   const tmp = `${path}.${randomUUID()}.tmp`
   await writeFile(tmp, data, { flag: 'wx', mode: 0o600 })
   try { await rename(tmp, path) }
@@ -21,10 +18,23 @@ export type Definition = Omit<Workspace,'root'>
 
 export class WorkspaceDisk {
   private root = dshPath('data', plugin)
-  private registry = join(this.root, 'workspaces.json')
+  private registry = join(this.root, 'projects.json')
   location(id:string) {return join(this.root, 'workspaces',id)}
   writeIndex(items:Definition[]) {return replace(this.registry,json(items))}
-  async load(warn:(e:unknown)=>void) {
+  async commit(items:Definition[],previous:Definition,updated:Definition) {
+    const before=contracts(previous.hooks), after=contracts(updated.hooks)
+    if (before===after) return this.writeIndex(items)
+    const sdk=await directory(join(await this.base(updated.id),'sdk'))
+    const path=join(sdk,'bindings.d.ts')
+    updated.enabled=false
+    await replace(path,after)
+    try { await this.writeIndex(items) }
+    catch(error) { await replace(path,before);throw error }
+  }
+  async artifact(id:string) {
+    return join(await directory(join(this.root,'builds'),true),id+'.json')
+  }
+  async load() {
     let items:Definition[]=[]
     await directory(this.root, true)
     await directory(join(this.root, 'workspaces'), true)
@@ -33,12 +43,6 @@ export class WorkspaceDisk {
       items = registry.parse(JSON.parse(await readFile(this.registry, 'utf8')))
     } catch (error) {
       if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) throw error
-    }
-    for (const ws of items) {
-      try {
-        const types = await this.read(ws.id, 'dsh-event-scripts.d.ts')
-        if (revision(types.text.replaceAll('\r\n','\n')) === originalTypes || revision(types.text.replaceAll('\r\n','\n')) === '6c241b9bf98e176139616244eb9914fe37b49e42df26e860ed6e4de454df0e66') await replace(types.absolutePath, __HOOK_TYPES__)
-      } catch (error) { warn(error) }
     }
     return items
   }
@@ -49,17 +53,7 @@ export class WorkspaceDisk {
   }
 
   async init(id: string) {
-    const root = await this.base(id, true)
-    const src = await directory(join(root, 'src'), true)
-    await directory(join(src, 'hooks'), true)
-    await directory(join(src, 'utils'), true)
-    const files = {
-      'package.json': json({ name: `events-${id}`, private: true, type: 'module' }),
-      'tsconfig.json': json({ compilerOptions: { strict: true, types:[], lib:['ES2022'], target: 'ES2022', module: 'NodeNext', noEmit: true,
-        allowImportingTsExtensions: true, paths: { 'dsh-event-scripts': ['./dsh-event-scripts.d.ts'] } }, include: ['src', '*.d.ts'] }),
-      'dsh-event-scripts.d.ts': __HOOK_TYPES__,
-    }
-    for (const [name, body] of Object.entries(files)) await writeFile(join(root, name), body, { flag: 'wx' })
+    await initialize(await this.base(id, true),id)
   }
 
   async tree(id: string) {

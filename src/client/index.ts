@@ -38,6 +38,14 @@ window.__ModuleLoader__.load({
             return () => { studio.dispose(); style.remove() }
           }, `${plugin}: workbench`)
           scope.inject(['contextMenus'], menus => registerFileMenus(menus, scope, studio))
+          scope.inject(['workspaces','uiWorkspace'],host=>host.effect(()=>{
+            studio.openDirectory=async path=>{
+              const {workspaceId}=await host.workspaces.create({path})
+              if (!studio.signal.aborted) await host.uiWorkspace.openWorkspace(workspaceId)
+            }
+            studio.publish()
+            return ()=>{studio.openDirectory=undefined;studio.publish()}
+          },`${plugin}: open script workspace`))
           scope.inject(['sessions','workspaces'], host => host.effect(() => {
             const sessions = host.sessions.list, workspaces = host.workspaces.list
             if (observable(sessions) && observable(workspaces)) {

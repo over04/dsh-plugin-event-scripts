@@ -6,20 +6,21 @@ import { declarations } from './build/declarations.ts'
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const banner = '// 由 npm run build 从 TypeScript 生成。\n'
 
-const realm = await build({
-  entryPoints:[join(root,'src/sandbox/sdk.ts')], bundle:true, write:false,
-  platform:'neutral', format:'iife', globalName:'SDK', target:'es2022', charset:'utf8',
+const testing = await build({
+  entryPoints:[join(root,'src/sandbox/testing.ts')], bundle:true, write:false,
+  platform:'node', format:'esm', target:'es2022', charset:'utf8',
 })
 
 await build({
-  entryPoints: { index: join(root, 'src/index.ts'), runner: join(root, 'src/host/isolation/runner.ts') },
+  entryPoints: { index: join(root, 'src/index.ts'), runner: join(root, 'src/host/isolation/runner.ts'),
+    compiler: join(root,'src/host/isolation/compiler.ts') },
   outdir: join(root, 'lib'),
   bundle: true,
-  define: { __REALM__: JSON.stringify(realm.outputFiles[0].text), __HOOK_TYPES__: JSON.stringify(declarations(root)) },
+  define: { __TEST_SDK__: JSON.stringify(testing.outputFiles[0].text), __HOOK_TYPES__: JSON.stringify(declarations(root)) },
   charset: 'utf8',
   format: 'esm',
   platform: 'node',
-  external: ['typescript','quickjs-emscripten'],
+  external: ['typescript','esbuild'],
   target: 'es2022',
   banner: { js: banner },
   minifySyntax: true,

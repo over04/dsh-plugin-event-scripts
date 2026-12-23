@@ -18,7 +18,7 @@ export function sumUsage(values:readonly (Usage|null)[]):Usage {
 }
 
 export function committedUsage(data:Record<string,unknown>):Usage|null {
-  if (data.usage) return usageOf(data.usage)
+  if ('message' in data) return data.usage ? usageOf(data.usage) : null
   if (Array.isArray(data.stream)) for (let i=data.stream.length-1;i>=0;i--) {
     const chunk=record(record(data.stream[i]).chunk)
     if (chunk.type==='usage') return usageOf(chunk.usage)

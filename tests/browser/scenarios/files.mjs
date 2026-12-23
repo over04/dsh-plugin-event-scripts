@@ -28,6 +28,7 @@ export async function debugFiles({ page, btn, field, text, panel }) {
       const {revision} = await op('read',{id,path})
       await op('save',{id,path,revision,text:`export default async (event, context) => {context.get_run().log.info('hello'); context.get_run().log.error('oops'); return event}`})
     }
+    await op('workspace',{id,enabled:true})
     await op('compose',{event:{type:'input.beforeSubmit',source:'enter',submissionId:crypto.randomUUID(),mode:'queue',text:'test',sessionId:'demo',timestamp:Date.now(),attachmentCount:0}})
   })
   await send()

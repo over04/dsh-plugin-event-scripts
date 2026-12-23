@@ -1,6 +1,6 @@
 import type {Runtime} from '../runtime/dispatch.js'
 import type {EventOf} from '../../shared/hooks.js'
-import {record,str} from '../platform/records.js'
+import {record} from '../platform/records.js'
 import { DeferredSubmissions } from '../delivery/deferred.js'
 import {CommandFeed} from './commands.js'
 import { SessionActivity } from './session-activity.js'
@@ -31,7 +31,7 @@ export function listen(ctx:AgentEvents,runtime:Runtime,warn:(error:unknown)=>voi
   on('llm/adapters-updated',()=>runtime.invalidateModels())
   on('agent/created',({agent,source})=>{
     release(agent.id);sessions.delete(agent.id);deferred.release(agent)
-    runtime.observe({type:'agent.created',...base(agent),agentId:agent.id,source:str(source)||str(record(source).kind)},{agent})
+    runtime.observe({type:'agent.created',...base(agent),agentId:agent.id,source},{agent})
   })
   on('agent/disposed',({agent})=>{
     release(agent.id);sessions.delete(agent.id);deferred.release(agent);runtime.deliveries.release(agent)

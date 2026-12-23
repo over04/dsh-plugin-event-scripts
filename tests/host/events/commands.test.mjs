@@ -25,6 +25,7 @@ test('脚本命令独立注册，保留参数与附件，拒绝重放，停用�
     `  submission.send(new Content('处理',...submission.content.get_attachments()));return null`,
     `}`,`export default handler`,
   ].join('\n')})
+  await h.enable()
   const invoke=live.get('review').handler
   const args={agent,rawInput:'  start',signal:new AbortController().signal,commandId:'r1',attachments:[{type:'file',attachment:{attachmentId:'f',name:'a.pdf',bytes:1}}]}
   assert.equal((await invoke(args)).kind,'success',JSON.stringify(h.warnings))

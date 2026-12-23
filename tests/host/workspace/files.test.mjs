@@ -13,13 +13,14 @@ test('已有脚本按目录绑定、原文不变，拒绝重复、非脚本、�
   await writeFile(join(root,path),text)
   await symlink(join(root,path), join(root,'link.ts'))
   const bind = path => op('bind',{event:input.type,name:'复用',path})
-  for (const invalid of ['../out.ts','/root.ts','src/../foo.ts','dsh-event-scripts.d.ts','package.json','link.ts','missing.ts']) {
+  for (const invalid of ['../out.ts','/root.ts','src/../foo.ts','sdk/index.d.ts','package.json','link.ts','missing.ts']) {
     await assert.rejects(bind(invalid))
   }
   const {catalog, entry} = await bind(path)
   assert.equal(entry,path)
   assert.equal(catalog[0].hooks[0].enabled,true)
   await assert.rejects(bind(path),/已使用/)
+  await op('workspace',{enabled:true})
   stop(); mount()
   assert.equal((await op('compose',{event:submission()})).text,'ok')
   await op('unlink',{hookId:catalog[0].hooks[0].id})

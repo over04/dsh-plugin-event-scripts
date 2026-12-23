@@ -7,6 +7,11 @@ import { apply, name } from '../../../lib/index.js'
 
 export { name }
 export async function host(t, services={}) {
+  if (!('sandbox' in services)) services.sandbox={async confine(argv,policy) {
+    assert.equal(policy.mode,'read-only')
+    assert.ok(argv.includes('--permission'))
+    return {argv}
+  }}
   const root = await realpath(tmpdir())
   const home = await mkdtemp(join(root, 'event-scripts-test-'))
   const before = process.env.DSH_HOME
@@ -17,7 +22,7 @@ export async function host(t, services={}) {
     ...services, get: key => services[key],
     connection: { fetch: { register(route) { handle = route.fetch; return () => { handle = undefined } } } },
     logger: { info:()=>{}, error:()=>{}, warn: message => { warnings.push(message); bus.emit('warn', message) } },
-    effect: f => clean.push(f()), inject: (_, f) => f(ctx),
+    effect: f => clean.push(f()), inject: (keys, f) => {if (keys.every(key=>ctx[key])) f(ctx)},
     on: (key, f) => { listeners.set(key, f); return () => listeners.delete(key) },
   }
   const mount = () => apply(ctx)
@@ -48,7 +53,13 @@ export async function host(t, services={}) {
     return file
   }
   const notices = (query='') => handle(new Request('http://localhost/api/' + name + query, {headers:{accept:'text/event-stream'}}))
-  return { id, home, op, add, stop, mount, listeners, warnings, bus, notices, services }
+  const enable=async(target=id)=>{
+    const {catalog}=await op('workspace',{id:target,enabled:true})
+    const workspace=catalog.find(w=>w.id===target)
+    assert.equal(workspace.enabled,true,JSON.stringify({warnings,hooks:workspace.hooks}))
+    return workspace
+  }
+  return { id, home, op, add, enable, stop, mount, listeners, warnings, bus, notices, services }
 }
 
 export async function bindSource(h,type,name,body) {
@@ -65,6 +76,7 @@ export async function bindSource(h,type,name,body) {
 // Marker shares the observation queue. Keep a listener installed through the whole mutation.
 export async function observeThrough(h) {
   await bindSource(h,'workspace.renamed','barrier',[`ctx.get_run().log.warn(event.name)`])
+  await h.enable()
   return async ()=>{
     const marker=crypto.randomUUID()
     const feed=on(h.bus,'warn',{signal:AbortSignal.timeout(20000)})

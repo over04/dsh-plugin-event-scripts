@@ -37,9 +37,10 @@ export function Workbench({studio, scope, menu}: {studio: Studio; scope: PanelSc
   React.useEffect(() => {
     void studio.load()
     const regain = () => void studio.load()
+    const updateCatalog = () => void studio.load(true)
     window.addEventListener('focus', regain)
-    window.addEventListener('es:hook-disabled', regain)
-    return () => { window.removeEventListener('focus', regain); window.removeEventListener('es:hook-disabled', regain) }
+    window.addEventListener('es:hook-disabled', updateCatalog)
+    return () => { window.removeEventListener('focus', regain); window.removeEventListener('es:hook-disabled', updateCatalog) }
   }, [studio])
   const notice = studio.notice
   return <div className="es-workbench" onKeyDownCapture={e => {
@@ -53,6 +54,9 @@ export function Workbench({studio, scope, menu}: {studio: Studio; scope: PanelSc
         <ui.IconCodeOutlineRegular size={16}/>工作台</button>
       <button type="button" aria-pressed={studio.debug} onClick={() => studio.showDebug()}>
         <ui.IconTerminalOutlineRegular size={16}/>调试</button>
+      {!studio.debug && studio.workspace && studio.openDirectory && <button type="button" className="es-open-dsh"
+        title={`在 DSH 中打开「${studio.workspace.name}」`} disabled={studio.opening} onClick={()=>void studio.openInDSH(studio.current)}>
+        <ui.IconFolderOpenOutlineRegular size={16}/>{studio.opening?'正在打开…':'在 DSH 中打开'}</button>}
     </nav>
     {studio.debug ? <DebugPanel studio={studio}/> : <div className="es-grid" data-pane={studio.pane}>
       <Projects studio={studio} menu={menu}/>

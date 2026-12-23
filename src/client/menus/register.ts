@@ -22,6 +22,7 @@ export function registerFileMenus(ctx:MenuScope, scope:PanelScope, studio:Studio
     const ws = studio.catalog.find(w => w.id === id)
     if (!ws || !pathOf(studio,item)) return []
     if (!path) return [
+      { id:'open-dsh', label:'在 DSH 中打开', icon:{key:`${kind}.folder`}, disabled:!studio.openDirectory||studio.opening, run:()=>studio.openInDSH(id) },
       { id:'manage', label:'编辑工作区', icon:{key:`${kind}.edit`}, run:() => studio.settings(id) },
       { id:'debug', label:'查看工作区日志', icon:{key:`${kind}.debug`}, run:() => studio.showDebug(id) },
       { id:'switch', label:ws.enabled ? '关闭工作区' : '开启工作区', disabled:studio.switching.has(id), run:() => studio.toggleWorkspace(id,!ws.enabled) },

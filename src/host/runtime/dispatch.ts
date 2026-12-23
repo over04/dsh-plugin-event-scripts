@@ -23,54 +23,66 @@ export class Runtime {
   private tail:Promise<unknown>=Promise.resolve()
   constructor(private readonly store:Store,private readonly logger:Logger,readonly notifications:Notifications,
     readonly logs:DebugLogs,private readonly services:Services={}) {
+    store.onDisabled=target=>this.observe({type:'workspace.disabled',workspaceId:target.id,
+      name:target.name,timestamp:Date.now()},{target})
     this.deliveries=new Deliveries(e=>logger.warn(problem(e)))
-    this.executor=new Executor(store,logger,notifications,logs)
+    this.executor=new Executor(store,logger,notifications,logs,services)
   }
   dispose() {
     this.lifetime.abort();this.deliveries.dispose();this.store.dispose();this.notifications.dispose();this.logs.dispose()
   }
   invalidateModels() {this.providers=undefined}
   agent(id:string) {return this.services.agents?.get(id)}
-  has(type:EventName) {return this.store.list().some(ws=>ws.enabled&&ws.hooks.some(h=>h.enabled&&h.event===type))}
+  has(type:EventName) {return this.store.has(type)}
   // Observers are ordered, bounded and never block the DSH publication stack.
   observe(event:ScriptEvent,source:Binding={}) {
-    if (this.lifetime.signal.aborted || !this.has(event.type)) return
+    if (this.lifetime.signal.aborted) return
+    const targets=this.store.targets(event.type)
+    if (!targets.length) return
     if (this.pending>=128) {this.logger.warn('事件脚本观察队列已满：'+event.type);return}
     const session=source.session??source.agent?.session
     const seq=session?.seq
     this.pending++
-    this.tail=this.tail.then(()=>this.run(event,undefined,source,seq)).catch(e=>this.logger.warn(problem(e))).finally(()=>{this.pending--})
+    this.tail=this.tail.then(()=>this.run(event,undefined,source,seq,targets)).catch(e=>this.logger.warn(problem(e))).finally(()=>{this.pending--})
   }
 
-  async run<E extends ScriptEvent>(original:E,cancel?:AbortSignal,source:Binding={},seq?:number):Promise<E|null> {
+  async run<E extends ScriptEvent>(original:E,cancel?:AbortSignal,source:Binding={},seq?:number,
+    queued?:ReturnType<Store['targets']>):Promise<E|null> {
     await this.store.ready
     const signal=cancel?AbortSignal.any([cancel,this.lifetime.signal]):this.lifetime.signal
-    if (signal.aborted||!this.has(original.type)) return original
+    const targets=queued??this.store.targets(original.type)
+    if (signal.aborted || !targets.some(target=>!target.generation.aborted)) return original
     const scope=new EventScope(this.services,original,source,seq)
     const {agent,root,blocks,sid}=scope
     const providers=await (this.providers??=catalog(this.services.llm,this.lifetime.signal).catch(error=>{
       this.logger.warn(problem(error));this.invalidateModels();return []
     }))
     let current=original
-    for (const ws of this.store.list()) {
-      if (!ws.enabled) continue
+    for (const {ws,generation} of targets) {
+      if (generation.aborted) continue
       for (const hook of ws.hooks) {
         if (!hook.enabled || hook.event!==original.type || (source.hookId && source.hookId!==hook.id)) continue
         if (signal.aborted) return current
+        const build=this.store.prepare(ws.id,hook)
+        if (!build || build.signal!==generation) continue
+        const running=AbortSignal.any([signal,build.signal])
         try {
-          const path=await this.store.prepare(ws.id,hook,signal,sid)
-          if (!path || signal.aborted) continue
           const snapshot=scope.forHook(ws,hook,current,providers)
-          const {value,plan}=await this.executor.execute(ws,hook,current,snapshot,signal)
-          if (signal.aborted || !canSubmit(current.type) || !this.store.active(ws.id,hook)) continue
+          const {value,plan}=await this.executor.execute(ws,hook,current,snapshot,build.code,running)
+          if (running.aborted || !canSubmit(current.type) || !this.store.active(ws.id,hook)) continue
           if (value===null) {
             if (plan===undefined) return null
             // The handler already intercepted the original. Admission cannot undo that decision.
             try {
               if (!snapshot.canSend||!source.stage||!agent) throw Error('DELIVERY_UNAVAILABLE')
-              const commit=await this.deliveries.prepare(agent,root,plan,blocks,this.services.attachments,signal,snapshot)
-              if (!signal.aborted && this.store.active(ws.id,hook)) source.stage(commit)
+              // The HTTP request ends before confirmation or after_success delivery. Only the
+              // activation that issued the intent can authorize a later send.
+              const valid=()=>!generation.aborted && this.store.active(ws.id,hook)
+              const commit=await this.deliveries.prepare(agent,root,plan,blocks,this.services.attachments,running,snapshot,valid)
+              if (running.aborted || !valid()) continue
+              source.stage(commit)
             } catch (error) {
+              if (build.signal.aborted) continue
               if (!signal.aborted) {
                 const reason=error instanceof z.ZodError?'INVALID_DELIVERY':problem(error)
                 const detail=reason==='MODEL_NO_IMAGE'?'当前模型不支持图片（MODEL_NO_IMAGE）':reason
@@ -93,11 +105,11 @@ export class Runtime {
             current={...current,text,mode}
           }
         } catch (error) {
-          if (!signal.aborted) {
+          if (!running.aborted) {
             const reason=error instanceof z.ZodError?`返回值不符合 ${hook.event} 约定：${error.issues[0]?.path.join('.') || '应返回事件或 null'}`:problem(error)
             this.logs.append(ws,hook,'runtime','error',reason,sid)
             this.logger.warn(`${ws.name} / ${hook.name}: ${reason}`)
-            if (!(error instanceof HandlerException)) await this.store.disable(ws.id,hook,reason)
+            if (!(error instanceof HandlerException)) await this.store.disable(ws.id,hook,reason,build.signal)
           }
         }
       }

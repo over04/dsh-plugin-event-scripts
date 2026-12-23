@@ -1,32 +1,25 @@
 import { Worker } from 'node:worker_threads'
+import type { Hook } from '../../shared/protocol.js'
 
-/** Both preflight and execution are cancellable and run outside the DSH main thread. */
-export function workerTask<T>(data: unknown, signal: AbortSignal, seconds: number,
-  receive: (value: unknown, reply:(value:unknown)=>void) => { result: T } | undefined): Promise<T> {
-  return new Promise((resolve, reject) => {
+/** One compilation per activation. No application code or npm scripts run here. */
+export function compileProject(root:string,hooks:Hook[],signal:AbortSignal):Promise<unknown> {
+  return new Promise((resolve,reject)=>{
     signal.throwIfAborted()
-    const worker = new Worker(new URL('./runner.js', import.meta.url), { workerData:data, execArgv:[] })
-    const timer = setTimeout(() => finish(Error(`脚本处理超过 ${seconds} 秒`)), seconds * 1000)
-    const stop = () => finish(signal.reason)
-    let settled = false
-    function finish(error: unknown, outcome?: { result: T }) {
+    const worker=new Worker(new URL('./compiler.js',import.meta.url),{workerData:{root,hooks},execArgv:[]})
+    const timeout=setTimeout(()=>finish(Error('项目编译超过 60 秒')),60000)
+    const abort=()=>finish(signal.reason)
+    let settled=false
+    function finish(error:unknown,value?:unknown) {
       if (settled) return
-      settled = true
-      clearTimeout(timer)
-      signal.removeEventListener('abort', stop)
+      settled=true
+      clearTimeout(timeout)
+      signal.removeEventListener('abort',abort)
       void worker.terminate()
-      if (outcome) resolve(outcome.result)
-      else reject(error)
+      if (error) reject(error); else resolve(value)
     }
-    signal.addEventListener('abort', stop, { once:true })
-    worker.on('message', (value: unknown) => {
-      if (settled) return
-      try {
-        const outcome = receive(value, reply=>{ if (!settled) worker.postMessage(reply) })
-        if (outcome) finish(undefined, outcome)
-      } catch (error) { finish(error) }
-    })
-    worker.once('error', error => finish(error))
-    worker.once('exit', code => finish(Error(`脚本提前退出 (${code})`)))
+    signal.addEventListener('abort',abort,{once:true})
+    worker.once('message',value=>finish(null,value))
+    worker.once('error',finish)
+    worker.once('exit',code=>finish(Error(`编译进程提前退出 (${code})`)))
   })
 }

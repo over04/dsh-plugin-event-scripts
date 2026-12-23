@@ -20,5 +20,9 @@ export async function run(page, shot, model) {
   await checkRecovery(view)
   await checkDelivery(view, model)
   await checkMenus(view)
+  await view.text('事件脚本').click()
+  await view.btn('在 DSH 中打开').click()
+  await view.panel.waitFor({state:'hidden'})
+  await page.locator('[data-composer-input][contenteditable=true]').first().waitFor()
   console.log('PASS: installed DSH Web, desktop and 390px mobile, workspace, hook, file editing, TS execution, search & filtering')
 }

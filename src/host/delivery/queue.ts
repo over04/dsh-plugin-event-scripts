@@ -5,7 +5,7 @@ import type { Agent, Message, Block, LogEvent, AttachmentService } from '../plat
 import { record } from '../platform/records.js'
 import { canReplace, materialize, intent } from './materialize.js'
 
-interface Chain { agent:Agent; messages:Message[]; turn?:number; committed:boolean; answered:boolean }
+interface Chain { agent:Agent; messages:Message[]; turn?:number; committed:boolean; answered:boolean; current:()=>boolean }
 export class Deliveries {
   private pending=new Map<string, Chain>()
   private tickets=new Map<string,{agent:Agent;commit:()=>void;timer:ReturnType<typeof setTimeout>}>()
@@ -33,7 +33,7 @@ export class Deliveries {
     this.tickets.delete(id);clearTimeout(entry.timer);entry.commit()
   }
   async prepare(agent:Agent,root:string,payload:unknown,blocks:readonly Block[],
-    service:AttachmentService|undefined,signal:AbortSignal,snapshot:Pick<Snapshot,'providers'|'model'>) {
+    service:AttachmentService|undefined,signal:AbortSignal,snapshot:Pick<Snapshot,'providers'|'model'>,current:()=>boolean) {
     const plan=intent.parse(payload)
     if (plan.messages.some(parts=>parts.some(p=>typeof p==='object' && p.type==='image'))) {
       const selected=snapshot.model
@@ -44,14 +44,15 @@ export class Deliveries {
     if (!canReplace(agent,blocks)||(plan.mode==='steer'&&!agent.steer)) throw Error('DELIVERY_UNAVAILABLE')
     const messages=await materialize(plan,blocks,root,service,signal)
     return ()=>{
+      if (!current()) throw Error('DELIVERY_EXPIRED')
       if (this.closed || !this.claim('commit:'+root)) throw Error('DUPLICATE_SUBMISSION')
       if (plan.mode==='steer') agent.steer!(messages[0])
-      else if (plan.dispatch_policy==='after_success') this.next({agent,messages,committed:false,answered:false})
+      else if (plan.dispatch_policy==='after_success') this.next({agent,messages,committed:false,answered:false,current})
       else for (const message of messages) agent.followup!(message)
     }
   }
   private next(chain:Chain) {
-    if (this.closed) return
+    if (this.closed || !chain.current()) return
     const message=chain.messages.shift()
     if (!message) return
     chain.turn=undefined;chain.committed=false;chain.answered=false
@@ -66,6 +67,7 @@ export class Deliveries {
   observe(sessionId:string,event:LogEvent) {
     const d=record(event.data)
     for (const [id,c] of this.pending) {
+      if (!c.current()) {this.pending.delete(id);continue}
       if (sessionId!==c.agent.id || c.turn===undefined) continue
       if (event.type==='user/message' && d.id===id && record(d.source).kind===plugin) c.committed=true
       if (c.turn!==d.turn) continue

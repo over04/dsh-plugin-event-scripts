@@ -1,9 +1,8 @@
 import { randomUUID } from 'node:crypto'
-import { unlink, writeFile } from 'node:fs/promises'
+import { writeFile } from 'node:fs/promises'
 import { entryFor, type Change, type Hook } from '../../shared/protocol.js'
 import { writable } from '../../shared/events.js'
 import type { WorkspaceDisk, Definition } from './disk.js'
-import type { Preflight } from './preflight.js'
 
 function template(event: Hook['event']) {
   const body = event==='command.invoked' ? '  return null' : writable(event) ? '  return event' : '  ctx.get_run().log.info(event.type)'
@@ -22,17 +21,16 @@ export function definition(id:string, all:Definition[]) {
 
 /** Mutates only the isolated draft. Publish the draft after the index write succeeds. */
 export class Bindings {
-  constructor(private disk:WorkspaceDisk,private preflight:Preflight) {}
+  constructor(private disk:WorkspaceDisk) {}
   async apply(action: Change, next:Definition[]) {
     const id = action.op === 'create' ? randomUUID() : action.id
     let entry: string | undefined
     let createdFile: string | undefined
-    let failures: string[] = []
     if (action.op === 'create' || action.op === 'rename') {
       if (next.some(w => w.id !== id && w.name === action.name)) throw Error('工作区名称已存在')
       if (action.op === 'create') {
         await this.disk.init(id)
-        next.push({ id, name: action.name, enabled:true, hooks: [] })
+        next.push({ id, name: action.name, enabled:false, hooks: [] })
       } else definition(id, next).name = action.name
     } else {
       const ws = definition(id, next)
@@ -46,7 +44,6 @@ export class Bindings {
       }
       if (action.op === 'workspace') {
         ws.enabled = action.enabled
-        if (ws.enabled) failures = await this.preflight.check([ws])
       } else if (action.op === 'add' || action.op === 'bind') {
         entry = action.op === 'add' ? entryFor(action.filename) : action.path
         if (hooks.some(h => h.entry === entry)) throw Error('入口文件名已使用')
@@ -63,22 +60,20 @@ export class Bindings {
         }
         const hook = { id: randomUUID(), entry, name: action.name, event: action.event, ...(commandName?{commandName}:{}), enabled: true }
         hooks.push(hook)
-        if (action.op === 'bind') failures = await this.preflight.check([ws], hook)
+        ws.enabled=false
       } else {
         const item = hooks.find(h => h.id === action.hookId)
         if (!item) throw Error('Hook 不存在或已移除')
-        if (action.op === 'edit') { item.name = action.name; item.event = action.event; item.commandName=commandName }
+        if (action.op === 'edit') {
+          if (item.event!==action.event) ws.enabled=false
+          item.name=action.name; item.event=action.event; item.commandName=commandName
+        }
         else if (action.op === 'enable') {
           item.enabled = action.enabled
-          if (item.enabled) {
-            delete item.error
-            failures = await this.preflight.check([ws], item)
-          }
-        } else { hooks.splice(hooks.indexOf(item), 1); this.preflight.forget(item.id) }
+          if (item.enabled) delete item.error
+        } else hooks.splice(hooks.indexOf(item), 1)
       }
     }
-    try { await this.disk.writeIndex(next) }
-    catch (error) { if (createdFile) await unlink(createdFile).catch(() => {}); throw error }
-    return {id,entry,failures}
+    return {id,entry,createdFile}
   }
 }

@@ -30,6 +30,16 @@ export class Studio implements FileContext {
   edit?: string
   hookEntry?: string
   switching = new Set<string>()
+  openDirectory?: (root:string)=>Promise<void>
+  opening=false
+  async openInDSH(id:string) {
+    const ws=this.catalog.find(w=>w.id===id)
+    if (!ws||!this.openDirectory||this.opening) return
+    this.opening=true;this.publish()
+    try {await this.openDirectory(ws.root)}
+    catch (error) {this.fail(error)}
+    finally {this.opening=false;this.publish()}
+  }
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener) } }
   snapshot = () => this.revision
   publish = () => { this.revision++; for (const fn of this.listeners) fn() }
@@ -60,12 +70,13 @@ export class Studio implements FileContext {
     finally { this.switching.delete(id); this.publish() }
   }
 
-  async load() {
+  async load(catalogOnly=false) {
     const revision = this.changes
     try {
       const items = await call({op:'list'}, catalog, this.controller.signal)
       if (revision !== this.changes) return
       this.catalog = items
+      if (catalogOnly && this.current) return
       const previous = this.current || pref('workspace')
       const current = items.find(w => w.id === previous) ?? items[0]
       if (current) this.choose(current.id, false)

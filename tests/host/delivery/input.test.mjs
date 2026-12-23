@@ -7,11 +7,12 @@ import { host, bindSource, name } from '../fixtures/workspace.mjs'
 import { input, submission, testAgent } from '../fixtures/agent.mjs'
 
 test('真实 TS 脚本可引用项目模块；顺序改写、禁用、错误和 null 分开处理', async t => {
-  const { op, add, warnings } = await host(t)
+  const { op, add, warnings, enable } = await host(t)
   const f = await add('input.enter', 'one', `const { suffix } = await import('../utils/tools.ts'); event.text += suffix; return event`)
   await writeFile(join(dirname(f.absolutePath), '../utils/tools.ts'), `export const suffix: string = '!'`)
   await add('input.enter', 'two', 'event.text = "bad"; throw new Error("script failed")')
   await add('input.enter', 'three', `return { ...event, mode: 'steer', text: event.text + '3' }`)
+  await enable()
   assert.deepEqual(await op('compose', {event:submission()}), {mode:'steer', text:'你好!3'})
   assert.match(warnings[0], /two.*script failed/)
   const [{hooks}] = await op('list')
@@ -19,14 +20,16 @@ test('真实 TS 脚本可引用项目模块；顺序改写、禁用、错误和 
   assert.equal((await op('compose', {event:submission()})).text, '你好!')
   await add('input.enter', 'block', 'return null')
   await add('input.enter', 'unreachable', 'throw Error("unreachable")')
+  await enable()
   assert.equal(await op('compose', {event:submission()}), null)
   assert.equal(warnings.length, 3)
 })
 
 test('队列与插话在实际消费时才处理；保留附件、过滤上下文、仅在首次流启动后通知', async t => {
-  const { listeners, add, warnings, bus } = await host(t)
+  const { listeners, add, warnings, bus, enable } = await host(t)
   await add('prompt.beforeSend','before', `if (event.text === 'stop') return null; event.text += '!'; return event`)
   await add('prompt.afterSend','after', 'throw Error(`after:${event.text}`)')
+  await enable()
   const agent = { id: 'demo' }
   const message = (id, text, kind='user') => Object.freeze({source:{kind}, role:'user', id, content:[{type:'text',text},{type:'image',data:'abc'}]})
   const kept = message('1','keep'), stop = message('2','stop'), context = message('ctx','system','runtime-context')
@@ -60,6 +63,7 @@ test('替换提交必须确认，重复确认、重放和脚本派生输入均�
   ])
   await h.add('prompt.beforeSend','guard',`throw Error('递归')`)
   await h.add('prompt.afterSend','again',`throw Error('递归')`)
+  await h.enable()
   assert.equal((await h.op('compose',{event:submission({text:'keep'})})).text,'keep')
   const event=submission()
   const {ticket}=await h.op('compose',{event})

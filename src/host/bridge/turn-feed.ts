@@ -72,7 +72,7 @@ export class TurnFeed {
         this.emit({type:'tool.settled',...at,callId,isError});break
       }
       case 'request/header':
-        this.emit({type:'request.headerChanged',...at,reason:str(d.reason)||str(record(d.reason).kind),startsSeries:d.startsSeries===true});break
+        this.emit({type:'request.headerChanged',...at,reason:str(d.reason),startsSeries:d.startsSeries===true});break
       case 'request/context': {
         const {previous,next}=this.activity.updateLimit(d.contextWindow)
         this.emit({type:'request.contextChanged',...at,provider:str(d.provider),model:str(d.model),contextLimit:next})

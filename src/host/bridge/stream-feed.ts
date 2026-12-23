@@ -58,7 +58,7 @@ export class StreamFeed {
       case 'block-end': this.emit({type:'stream.blockClosed',...at,index,blockType:str(record(chunk.block).type)});break
       case 'tool-call-delta': this.emit({type:'stream.toolArgsDelta',...at,index,callId:str(chunk.id),bytes:Buffer.byteLength(str(chunk.argumentsDelta))});break
       case 'usage': this.emit({type:'stream.usage',...at,usage:usageOf(chunk.usage)});break
-      case 'finish': this.emit({type:'stream.finish',...at,reason:str(chunk.reason)||str(record(chunk.reason).kind)});break
+      case 'finish': this.emit({type:'stream.finish',...at,reason:str(record(chunk.reason).kind)});break
     }
   }
   close() { if (this.stream) clearTimeout(this.stream.timer);this.stream=undefined }

@@ -8,8 +8,8 @@ test('原生同名命令注册失败时持久停用并反馈原因，消除冲�
     if(reserved.has(name))throw Error('already registered: '+name)
     reserved.add(name);return ()=>reserved.delete(name)
   }}})
-  const {catalog}=await h.op('add',{event:'command.invoked',commandName:'goal',name:'目标',filename:'goal'})
-  const hook=catalog[0].hooks[0]
+  await h.op('add',{event:'command.invoked',commandName:'goal',name:'目标',filename:'goal'})
+  const hook=(await h.enable()).hooks[0]
   assert.equal(hook.enabled,false)
   assert.match(hook.error,/goal/)
   h.stop();h.mount()
@@ -28,6 +28,7 @@ test('重挂载时出现原生命令冲突，首次读取目录已显示停用',
   let conflict=false
   const h=await host(t,{commands:{list:()=>[],register(){if(conflict)throw Error('already registered');return ()=>{}}}})
   await h.op('add',{event:'command.invoked',commandName:'test',name:'脚本命令',filename:'command'})
+  await h.enable()
   h.stop();conflict=true;h.mount()
   const hook=(await h.op('list'))[0].hooks[0]
   assert.equal(hook.enabled,false);assert.match(hook.error,/already registered/)

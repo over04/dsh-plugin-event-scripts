@@ -1,54 +1,91 @@
-import { stat } from 'node:fs/promises'
+import { watch } from 'node:fs'
+import { setTimeout as delay } from 'node:timers/promises'
+import { readFile } from 'node:fs/promises'
 import { z } from 'zod'
-import type { Hook } from '../../shared/protocol.js'
-import { workerTask } from '../isolation/worker.js'
+import { problem, type Hook } from '../../shared/protocol.js'
+import { compileProject } from '../isolation/worker.js'
 import type { DebugLogs } from '../diagnostics/logs.js'
-import type { WorkspaceDisk, Definition } from './disk.js'
+import { replace, type WorkspaceDisk, type Definition } from './disk.js'
 
-const checks = z.object({
-  failures:z.array(z.object({id:z.uuid(),error:z.string()})),
-  verified:z.array(z.object({id:z.uuid(),files:z.array(z.object({path:z.string(),version:z.string()}))})),
-})
-type Verification = {entry:string; event:Hook['event']; files:z.infer<typeof checks>['verified'][number]['files']}
+const output=z.array(z.strictObject({id:z.uuid(),code:z.string().min(1).max(8*1024*1024)}))
+const checks=z.strictObject({failures:z.array(z.strictObject({id:z.uuid(),error:z.string()})),verified:output})
+const artifact=z.array(z.strictObject({id:z.uuid(),entry:z.string(),event:z.string(),code:z.string().min(1).max(8*1024*1024)}))
+interface Build { controller:AbortController; modules:Map<string,z.infer<typeof artifact>[number]> }
 
+/** A workspace has exactly one watcher and one approved build, or neither. */
 export class Preflight {
-  private checked = new Map<string,Verification>()
-  constructor(private disk:WorkspaceDisk, private signal:AbortSignal, private logs:DebugLogs) {}
-  forget(id:string) { this.checked.delete(id) }
+  private running=new Map<string,Build>()
+  constructor(private disk:WorkspaceDisk, private logs:DebugLogs, private invalidated:(id:string,reason:string)=>void) {}
 
-  async check(items: Definition[], only?: Hook, sessionId?:string) {
-    const jobs = items.filter(ws => ws.enabled).map(ws => ({
-      root:this.disk.location(ws.id),
-      hooks:ws.hooks.filter(h => h.enabled && (!only || only === h)),
-    })).filter(job => job.hooks.length)
-    if (!jobs.length) return []
-    const result = await workerTask({ compile:jobs }, this.signal, 60, value => ({result:checks.parse(value)}))
-    this.signal.throwIfAborted()
-    const errors = new Map(result.failures.map(issue => [issue.id,issue.error]))
-    const verified = new Map(result.verified.map(item => [item.id,item.files]))
-    const failures: string[] = []
-    for (const ws of items) for (const hook of ws.hooks) {
-      const files = verified.get(hook.id)
-      if (files) this.checked.set(hook.id,{entry:hook.entry,event:hook.event,files})
-      const error = errors.get(hook.id)
-      if (!error) continue
-      this.checked.delete(hook.id)
-      hook.enabled = false
-      hook.error = error.slice(0,1000)
-      this.logs.append(ws, hook, 'compile', 'error', hook.error, sessionId)
-      failures.push(`${ws.name} / ${hook.name}：${hook.error}`)
+  get(id:string,hook:Hook) {
+    const build=this.running.get(id)
+    const module=build?.modules.get(hook.id)
+    if (build && module && module.entry===hook.entry && module.event===hook.event) {
+      return {code:module.code,signal:build.controller.signal}
     }
-    return failures
   }
+  generation(id:string) {return this.running.get(id)?.controller.signal}
+  live(id:string) {return this.running.has(id)}
+  close(id:string) {
+    const build=this.running.get(id)
+    this.running.delete(id)
+    build?.controller.abort()
+  }
+  dispose() {for (const id of this.running.keys()) this.close(id)}
 
-  // Validate only changed code, including local imports edited outside the workbench.
-  async fresh(hook:Hook) {
-    const cached = this.checked.get(hook.id)
-    if (!cached || cached.entry !== hook.entry || cached.event !== hook.event) return false
-    for (const file of cached.files) {
-      const s = await stat(file.path).catch(() => undefined)
-      if ((s ? `${s.size}:${s.mtimeMs}:${s.ctimeMs}` : '') !== file.version) return false
+  // Install the watch BEFORE compilation. A concurrent edit cancels this exact generation.
+  async start(ws:Definition,restore:boolean,signal:AbortSignal) {
+    // FSEvents can deliver the previous atomic save to a just-opened subscription.
+    // Let its coalescing window finish before opening the watch and reading any input.
+    if (process.platform==='darwin') await delay(80,undefined,{signal})
+    const root=await this.disk.base(ws.id)
+    signal.throwIfAborted()
+    const build:Build={controller:new AbortController(),modules:new Map()}
+    const lifetime=AbortSignal.any([signal,build.controller.signal])
+    let interruption:string|undefined
+    const invalidate=(reason:string)=>{
+      if (this.running.get(ws.id)!==build) return
+      interruption=reason
+      this.close(ws.id)
+      this.invalidated(ws.id,reason)
     }
-    return true
+    this.running.set(ws.id,build)
+    try {
+      const watcher=watch(root,{recursive:true,persistent:false,signal:lifetime},(_,file)=>invalidate('项目文件已变更：'+(file??ws.name)))
+      watcher.on('error',error=>invalidate('目录监听失败：'+problem(error)))
+      watcher.on('close',()=>{if (!lifetime.aborted) invalidate('目录监听已中断')})
+      const path=await this.disk.artifact(ws.id)
+      const hooks=ws.hooks.filter(h=>h.enabled)
+      if (restore) {
+        // Never compile edits made while the Host was stopped without an explicit enable.
+        const saved=artifact.parse(JSON.parse(await readFile(path,'utf8')))
+        for (const module of saved) build.modules.set(module.id,module)
+      } else {
+        const result=hooks.length ? checks.parse(await compileProject(root,hooks,lifetime))
+          : {failures:[],verified:[]}
+        for (const h of hooks) {
+          delete h.error
+          const failure=result.failures.find(issue=>issue.id===h.id)
+          if (failure) {
+            h.error=failure.error.slice(0,1000)
+            this.logs.append(ws,h,'compile','error',h.error)
+          }
+        }
+        if (result.failures.length) throw Error('编译失败：'+result.failures[0].error)
+        for (const {id,code} of result.verified) {
+          const h=hooks.find(item=>item.id===id)!
+          build.modules.set(id,{id,entry:h.entry,event:h.event,code})
+        }
+        lifetime.throwIfAborted()
+        await replace(path,JSON.stringify([...build.modules.values()]))
+      }
+      lifetime.throwIfAborted()
+      if (hooks.some(h=>!this.get(ws.id,h))) throw Error('缺少已确认的构建产物，请重新开启')
+      ws.enabled=true
+    } catch(error) {
+      this.close(ws.id)
+      ws.enabled=false
+      throw interruption?Error(interruption):error
+    }
   }
 }

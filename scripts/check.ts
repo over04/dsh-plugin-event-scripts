@@ -18,7 +18,7 @@ if (!manifest.engines?.dsh || lock.packages[''].engines?.dsh !== manifest.engine
 }
 const { name } = manifest
 const patch = manifest.dsh?.bundle?.patch
-const required = [patch, manifest.exports?.['.'], './lib/runner.js', manifest.icon, './locale/zh.json', './locale/en.json',
+const required = [patch, manifest.exports?.['.'], './lib/runner.js', './lib/compiler.js', manifest.icon, './locale/zh.json', './locale/en.json',
   ...(manifest.dsh?.client ? [manifest.exports?.['./client']] : [])]
 for (const file of required) {
   if (typeof file !== 'string' || !file.startsWith('./') || relative(root, resolve(root, file)).split(/[\\/]/).includes('..') || !existsSync(resolve(root, file))) {

@@ -26,7 +26,7 @@ export interface SignalMap {
   'domain/changed':[unknown]
   'llm/models-updated':[]; 'llm/adapters-updated':[]
   'session/event':[SessionLog,LogEvent]
-  'agent/created':[{agent:Agent;source:unknown}]
+  'agent/created':[{agent:Agent;source:string}]
   'agent/disposed':[{agent:Agent}]
   'agent/status':[{agent:Agent;status:string}]
   'agent/turn-stopping':[{agent:Agent;turn:number}]
@@ -54,6 +54,7 @@ export interface AttachmentService {
 }
 
 export type Services = {
+  sandbox?:import('../isolation/process.js').ProcessSandbox
   attachments?:AttachmentService
   workingDirectory?:{get(session:SessionLog):string;host(session:SessionLog):unknown}
   commands?:CommandService

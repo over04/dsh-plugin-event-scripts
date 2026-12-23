@@ -6,12 +6,11 @@ export let React: typeof ReactAPI
 export let ui: typeof Primitives
 export interface Require {
   (name: 'react'): typeof ReactAPI
-  (name: '@deepseek-ai/dsh-client-ui-primitives' | '@deepseek-ai/dsh-client-ui-primitives/client'): typeof Primitives
+  (name: '@deepseek-ai/dsh-client-ui-primitives'): typeof Primitives
 }
 export function bind(require: Require) {
   React = require('react')
-  try { ui = require('@deepseek-ai/dsh-client-ui-primitives') }
-  catch { ui = require('@deepseek-ai/dsh-client-ui-primitives/client') }
+  ui = require('@deepseek-ai/dsh-client-ui-primitives')
 }
 
 const slot = (directory: boolean) => `sidebar.right.tab.${directory ? 'files' : 'document'}.actions`

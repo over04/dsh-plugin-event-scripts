@@ -13,6 +13,7 @@ test('模型拒收替换图片：停止原输入链，保留草稿，显示拒�
     `return null`,
   ])
   await h.add('input.beforeSubmit','unexpected',`throw Error('后续入口不应执行')`)
+  await h.enable()
   const reader=(await h.notices()).body.getReader()
   t.after(()=>reader.cancel())
   await reader.read()
@@ -34,6 +35,7 @@ test('投递准入失败不会放行原稿，也不会停用脚本',async t=>{
     `const {media,submission}=ctx.get_run()`,
     `submission.send(await media.base64('a.txt','text/plain','YWJj').as_file());return null`,
   ])
+  await h.enable()
   assert.equal(await h.op('compose',{event:submission()}),null)
   assert.deepEqual(sent,[])
   assert.match(h.warnings[0],/FILE_REJECTED/)

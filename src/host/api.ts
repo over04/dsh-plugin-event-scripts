@@ -52,7 +52,7 @@ export function route(store: Store, runtime: Runtime) {
             const base={workspaceId:target.id,timestamp:Date.now(),name:target.name}
             if (c.op==='create') runtime.observe({...base,type:'workspace.created'},{target})
             if (c.op==='rename' && before?.name!==target.name) runtime.observe({...base,type:'workspace.renamed',previous:before?.name??''},{target})
-            if (c.op==='workspace' && before?.enabled!==c.enabled) runtime.observe({...base,type:c.enabled?'workspace.enabled':'workspace.disabled'},{target})
+            if (c.op==='workspace' && before && before.enabled!==target.enabled) runtime.observe({...base,type:target.enabled?'workspace.enabled':'workspace.disabled'},{target})
             const h='hookId' in c ? before?.hooks.find(h=>h.id===c.hookId) : target.hooks.find(h=>h.entry===result.entry)
             if (h) {
               const fact={workspaceId:target.id,timestamp:Date.now(),hookId:h.id,eventType:h.event,entry:h.entry}
