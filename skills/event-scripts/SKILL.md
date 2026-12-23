@@ -14,4 +14,4 @@ DSH 事件脚本用 TypeScript 自动处理输入、提示词和会话事件。�
 
 ## 编写脚本
 
-- [创建工作区与 Hook](references/scripts/project.md)
+- [管理工作区与 Hook](references/scripts/project.md)

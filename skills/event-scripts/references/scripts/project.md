@@ -1,23 +1,26 @@
-# 创建工作区与 Hook
+# 管理工作区与 Hook
 
-使用用户指定的工作区、Hook 名称、事件和入口文件。信息不完整时，先向用户询问。
+在技能根目录运行以下命令。修改前，先读取 `list` 返回的 `sdk` 文件，了解脚本结构。用户没有指定工作区、Hook 名称、事件或入口时，先询问用户。
 
-在技能根目录用 Node.js 24+ 运行：
+## 工作区
 
 ```sh
-# 查看工作区、脚本入口和 SDK 路径
 node scripts/workspace.mjs --action list
-
-# 新建工作区
 node scripts/workspace.mjs --action create --workspace "日常"
-
-# 创建 src/hooks/check-input.ts 并绑定回车事件
-node scripts/workspace.mjs --action add --workspace "日常" --hook "检查输入" --event input.enter --file check-input
-
-# 绑定已有文件
-node scripts/workspace.mjs --action bind --workspace "日常" --hook "记录响应" --event prompt.afterSend --file src/hooks/log.ts
+node scripts/workspace.mjs --action rename --workspace "日常" --new-name "写作"
 ```
 
-命令型 Hook 另加 `--command 命令名`，不带 `/`。
+## Hook
 
-读取 `sdk` 指向的声明，查 `EventData`、`EventOf`、`Context` 和 `Handler`。直接编辑工作区 `root` 下的入口文件。文件变更会自动关闭该工作区；新增的索引记录在插件下次加载时生效。
+```sh
+node scripts/workspace.mjs --action add --workspace "写作" --hook "检查输入" --event input.enter --file check-input
+node scripts/workspace.mjs --action bind --workspace "写作" --hook "记录响应" --event prompt.afterSend --file src/hooks/log.ts
+node scripts/workspace.mjs --action edit --workspace "写作" --hook "检查输入" --new-name "提交检查" --event input.beforeSubmit
+node scripts/workspace.mjs --action edit --workspace "写作" --hook "提交检查" --file src/hooks/submit.ts
+node scripts/workspace.mjs --action edit --workspace "写作" --hook "提交检查" --enabled false
+node scripts/workspace.mjs --action unbind --workspace "写作" --hook "记录响应"
+```
+
+`add` 新建文件，`bind` 绑定已有文件，`edit` 只修改指定字段，`unbind` 保留源文件。命令名用 `--command`，同名 Hook 用 `--hook-id` 定位。
+
+修改脚本逻辑时，直接编辑 `root` 下的 `entry`。

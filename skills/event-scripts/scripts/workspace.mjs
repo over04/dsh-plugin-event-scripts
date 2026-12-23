@@ -10,12 +10,18 @@ const sdk = join(data, 'node_modules/dsh-event-scripts/index.d.ts')
 const root = w => join(data, 'workspaces', w.id)
 const asset = file => readFile(new URL(`../assets/${file}.txt`, import.meta.url), 'utf8')
 const create = (file, text) => writeFile(file, text, { flag: 'wx', mode: 0o600 })
-const help = [
-  'list',
-  'create --workspace <工作区名>',
-  'add --workspace <工作区名> --hook <Hook名> --event <事件> --file <文件名> [--command <命令名>]',
-  'bind --workspace <工作区名> --hook <Hook名> --event <事件> --file <已有文件相对路径> [--command <命令名>]',
-].map(s => `node scripts/workspace.mjs --action ${s}`).join('\n')
+const usage = {
+  list: '[--workspace <工作区名>]',
+  create: '--workspace <工作区名>',
+  rename: '--workspace <工作区名> --new-name <新名称>',
+  add: '--workspace <工作区名> --hook <名称> --event <事件> --file <文件名> [--command <命令名>]',
+  bind: '--workspace <工作区名> --hook <名称> --event <事件> --file <已有相对路径> [--command <命令名>]',
+  edit: '--workspace <工作区名> --hook <原名称> [--new-name <新名称>] [--event <事件>] [--file <已有相对路径>] [--command <命令名>] [--enabled true|false]',
+  unbind: '--workspace <工作区名> --hook <名称>',
+}
+const help = Object.entries(usage).map(([op,flags]) => `node scripts/workspace.mjs --action ${op} ${flags}`).join('\n')
++ '\n同名 Hook 请用 --hook-id <ID> 代替 --hook <名称>。'
+const valid = s => s && s===s.trim() && s.length<=80 && !/[\x00-\x1f]/.test(s)
 
 async function replace(file, body) {
   const tmp = `${file}.${randomUUID()}.tmp`
@@ -48,13 +54,47 @@ async function init(w) {
   await create(join(dir,'.gitignore'), 'node_modules/\ndist/\n.npm-cache/\n')
 }
 
-async function hook(w, op, name, event, file, commandName, all, save) {
+async function commitHooks(w, save) {
+  const bindings = join(await directory(join(root(w),'sdk')), 'bindings.d.ts')
+  if (!(await lstat(bindings)).isFile()) throw Error('找不到绑定声明')
+  const previous = await readFile(bindings,'utf8')
+  const header = (await asset('bindings.d.ts')).trimEnd()
+  const lines = w.hooks.map((h,i)=>`export type Hook${i} = Check<Handler<'${h.event}'>, typeof import(${JSON.stringify("../"+h.entry)}).default>`)
+  await replace(bindings, [header,...lines, ""].join("\n"))
+  try { await save() } catch (error) { await replace(bindings,previous); throw error }
+}
+
+function selectHook(w, args) {
+  const id = args['hook-id']
+  if ((id===undefined) === (args.hook===undefined)) throw Error('请用 --hook 或 --hook-id 指定一个 Hook')
+  const matches = w.hooks.filter(h=>id===undefined ? h.name===args.hook : h.id===id)
+  if (!matches.length) throw Error('找不到指定的 Hook')
+  if (matches.length>1) throw Error('有多个同名 Hook，请用 --hook-id 指定')
+  return matches[0]
+}
+
+async function changeHook(w, args, all, save) {
+  const op = args.action
+  const old = op==='edit' || op==='unbind' ? selectHook(w,args) : undefined
+  const dir = await directory(root(w))
+  if (op==='unbind') {
+    w.hooks.splice(w.hooks.indexOf(old),1)
+    w.enabled=false
+    await commitHooks(w,save)
+    return {unbound:old.id,entry:join(dir,old.entry)}
+  }
+  const name = old ? args['new-name'] ?? old.name : args.hook
+  const event = args.event ?? old?.event
+  const file = args.file ?? old?.entry
+  if (!valid(name) || !event || !file) throw Error(help)
+  if (args.enabled!==undefined && !['true','false'].includes(args.enabled)) throw Error('--enabled 请填 true 或 false')
+  const commandName = args.command ?? (event==='command.invoked' ? old?.commandName : undefined)
   const types = await readFile(sdk,'utf8')
   const events = types.match(/export interface EventData\s*\{([\s\S]*?)\n\}/)?.[1] ?? ''
   if (!events.includes(`'${event}':`) || !/^[a-zA-Z]+[.][a-zA-Z]+$/.test(event)) throw Error('请根据 SDK 指定有效事件')
   if (event === 'command.invoked') {
     if (!/^[a-z][a-z0-9_-]{0,47}$/.test(commandName ?? '')) throw Error('请指定不含 / 的命令名')
-    if (all.some(p=>p.hooks.some(h=>h.commandName===commandName))) throw Error('命令名称已绑定')
+    if (all.some(p=>p.hooks.some(h=>h!==old && h.commandName===commandName))) throw Error('命令名称已绑定')
   } else if (commandName !== undefined) throw Error('该事件不需要命令名')
   const fresh = op === 'add'
   const stem = file.replace(/\.ts$/i, '')
@@ -62,13 +102,9 @@ async function hook(w, op, name, event, file, commandName, all, save) {
   const entry = fresh ? `src/hooks/${stem}.ts` : file
   const parts = entry.split('/')
   if (!/\.m?ts$/.test(entry) || /\.d\.m?ts$/.test(entry) || parts.some(p=>!p || p.startsWith('.') || p==='node_modules' || /[\\:\x00-\x1f]/.test(p))) throw Error('请输入工作区内的 TypeScript 相对路径')
-  if (w.hooks.some(h=>h.entry===entry)) throw Error('入口已绑定')
-  const dir = await directory(root(w))
+  if (w.hooks.some(h=>h!==old && h.entry===entry)) throw Error('入口已绑定')
   let parent = dir
   for (const part of parts.slice(0,-1)) parent = await directory(join(parent,part))
-  const bindings = join(await directory(join(dir,'sdk')), 'bindings.d.ts')
-  if (!(await lstat(bindings)).isFile()) throw Error('找不到绑定声明')
-  const previous = await readFile(bindings,'utf8')
   const target = join(dir,entry)
   if (fresh) {
     const writable = types.match(/export type Editable = (.*)/)?.[1].includes("'" + event + "'")
@@ -78,32 +114,36 @@ async function hook(w, op, name, event, file, commandName, all, save) {
     const stat = await lstat(target)
     if (!stat.isFile() || stat.nlink!==1 || stat.size>1048576) throw Error('请选择不超过 1 MiB 的普通文件')
   }
-  w.enabled = false
-  w.hooks.push({id:randomUUID(),name,event,entry,enabled:true,...(commandName ? {commandName} : {})})
+  const binding = old ?? {id:randomUUID(),enabled:true}
+  const changed = !old || old.entry!==entry || old.event!==event
+  Object.assign(binding,{name,event,entry})
+  if (commandName) binding.commandName=commandName
+  else delete binding.commandName
+  if (args.enabled!==undefined) binding.enabled=args.enabled==='true'
+  if (changed || args.enabled!==undefined || args.command!==undefined) delete binding.error
+  if (!old) w.hooks.push(binding)
+  w.enabled=false
   try {
-    const header = (await asset('bindings.d.ts')).trimEnd()
-    const lines = w.hooks.map((h,i)=>`export type Hook${i} = Check<Handler<'${h.event}'>, typeof import(${JSON.stringify("../"+h.entry)}).default>`)
-    await replace(bindings, [header,...lines, ""].join("\n"))
-    try { await save() } catch (error) { await replace(bindings,previous); throw error }
+    if (changed) await commitHooks(w,save)
+    else await save()
   } catch (error) { if (fresh) await unlink(target); throw error }
-  return target
+  return {entry:target,hook:binding}
 }
 
 async function main(args) {
-  const text = {type:'string'}
-  const {values} = parseArgs({args, strict:true, allowPositionals:false,
-    options:{action:text, workspace:text, hook:text, event:text, file:text, command:text, help:{type:'boolean'}},
-  })
+  const options = Object.fromEntries(['action','workspace','hook','hook-id','event','file','command','new-name','enabled'].map(k=>[k,{type:'string'}]))
+  const {values, tokens} = parseArgs({args, strict:true, allowPositionals:false, tokens:true, options:{...options,help:{type:'boolean'}}})
   if (values.help) return console.log(help)
-  const {action:op, workspace, hook:name, event, file, command:commandName} = values
-  if (!['list','create','add','bind'].includes(op)) throw Error(help)
-  if (op==='list' && Object.keys(values).length!==1) throw Error(help)
-  if (op==='create' && Object.keys(values).length!==2) throw Error(help)
+  const {action:op, workspace} = values
+  if (!Object.hasOwn(usage,op)) throw Error(help)
+  const allowed = new Set(['action', ...Array.from(usage[op].matchAll(/--([a-z-]+)/g),m=>m[1])])
+  if (op==='edit' || op==='unbind') allowed.add('hook-id')
+  for (const t of tokens) if (t.kind==='option' && !allowed.delete(t.name)) throw Error(`不适用或重复的参数：--${t.name}`)
+  if (op==='edit' && !['new-name','event','file','command','enabled'].some(key=>key in values)) throw Error('请指定要修改的内容')
   const all = await catalog()
-  if (op === 'list') return {sdk,workspaces:all.map(w=>({...w,root:root(w)}))}
-  const valid = s => s && s===s.trim() && s.length<=80 && !/[\x00-\x1f]/.test(s)
-  if (!valid(workspace)) throw Error(help)
   const w = all.find(p=>p.name===workspace)
+  if (op==='list' && workspace===undefined) return {sdk,workspaces:all.map(w=>({...w,root:root(w)}))}
+  if (!valid(workspace)) throw Error('请用 --workspace 指定工作区名称')
   const save = () => replace(index, JSON.stringify(all,null,2)+'\n')
   if (op==='create') {
     if (w) throw Error('工作区已存在')
@@ -114,9 +154,17 @@ async function main(args) {
     return {root:root(item),sdk}
   }
   if (!w) throw Error('找不到指定的工作区')
-  if (!valid(name) || !event || !file) throw Error(help)
+  if (op==='list') return {sdk,workspaces:[{...w,root:root(w)}]}
+  if (op==='rename') {
+    const next = values['new-name']
+    if (!valid(next)) throw Error('请用 --new-name 指定新名称')
+    if (all.some(p=>p!==w && p.name===next)) throw Error('工作区已存在')
+    w.name=next
+    await save()
+    return {id:w.id,name:w.name,root:root(w),sdk}
+  }
   await directory(join(data,'workspaces'))
-  return {root:root(w),sdk,entry:await hook(w,op,name,event,file,commandName,all,save)}
+  return {root:root(w),sdk,...await changeHook(w,values,all,save)}
 }
 
 try {
