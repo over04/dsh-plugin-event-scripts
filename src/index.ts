@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url'
 import { observeProjects } from './host/bridge/projects.js'
 import type { Logger } from './host/runtime/execute.js'
 import { endpoint, plugin, problem } from './shared/protocol.js'
@@ -12,12 +13,17 @@ import { route } from './host/api.js'
 
 export const name = plugin
 declare const __EVENT_SCRIPTS_SKILL__: { name: string; description: string; content: string; source: 'bundled' }
+const skill = {
+  ...__EVENT_SCRIPTS_SKILL__,
+  path: fileURLToPath(new URL('../skills/event-scripts/SKILL.md', import.meta.url)),
+  resourceBase: { kind: 'directory', path: fileURLToPath(new URL('../skills/event-scripts/', import.meta.url)) },
+} as const
 
 interface Context extends AgentEvents {
   get<K extends keyof Services>(key:K):Services[K]
   logger: Logger
   effect(install: () => () => unknown, label: string): void
-  inject(keys: ['skills'], ready: (ctx: { skills: { register(skill: typeof __EVENT_SCRIPTS_SKILL__): () => void } }) => void): void
+  inject(keys: ['skills'], ready: (ctx: { skills: { register(definition: typeof skill): () => void } }) => void): void
   inject(keys:['commands'],ready:(ctx:Context & {commands:CommandService})=>void):void
   inject(keys:['workspaceRegistry'],ready:(ctx:Context & {workspaceRegistry:NonNullable<Services['workspaceRegistry']>})=>void):void
   inject(keys: ['connection'], ready: (ctx: Context & { connection: { fetch: {
@@ -47,7 +53,7 @@ export function apply(ctx: Context) {
     const release = listen(ctx, runtime, warn)
     return () => { release(); runtime.dispose() }
   }, `${name}: prompt lifecycle`)
-  ctx.inject(['skills'], scope => { scope.skills.register(__EVENT_SCRIPTS_SKILL__) })
+  ctx.inject(['skills'], scope => { scope.skills.register(skill) })
   ctx.inject(['commands'],scope=>{
     scope.effect(()=>registerCommands(scope.commands,store,runtime,warn),`${name}: commands`)
   })

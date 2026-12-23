@@ -1,0 +1,2 @@
+import type { Handler } from 'dsh-event-scripts'
+type Check<T, Actual extends T> = Actual

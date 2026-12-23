@@ -15,6 +15,7 @@
   "files": [
     "lib",
     "src",
+    "skills/event-scripts",
     "docs",
     "locale",
     "README.md",

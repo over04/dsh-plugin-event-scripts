@@ -43,7 +43,7 @@
 
 ## DSH 接入
 
-- **使用技能**：[构建脚本](../scripts/build.ts) 将 [event-scripts](../skills/event-scripts/SKILL.md) 嵌入 Host。[入口](../src/index.ts) 通过可选的 `skills` 服务注册，卸载时由 DSH 注销，不写入用户或脚本工作区的技能目录。
+- **使用技能**：[构建脚本](../scripts/build.ts) 只把 [技能入口](../skills/event-scripts/SKILL.md) 嵌入 Host。[插件入口](../src/index.ts) 通过可选的 `skills` 服务注册，以包内技能目录为 `resourceBase`，按需读取参考文档和模板。卸载时由 DSH 注销。离线建项时，索引在插件重新加载时生效。
 - **输入**：[客户端适配](../src/client/platform/host.ts) 在原生输入仲裁和引用序列化后包裹 `conversation.sendSession`。读取 `sendingAttempt.submission.source`，回车触发 `input.enter`，点击触发 `input.sendClicked`，两者进入 `input.beforeSubmit`。未知来源放行。卸载只恢复仍由插件占用的方法。
 - **发送前**：[发送阶段](../src/host/bridge/agent.ts) 使用 `agent/pre-step` 的原生 waterfall，保留后续决策，只处理实际取出的用户消息。整个首步被拦截时，rc.4 会停止驱动；[暂存投递](../src/host/delivery/deferred.ts)按会话串行等待 `whenIdle()`，前一条启动新驱动后再次等待。首步清空后，队列中剩余用户或脚本消息时通过 `wakeDriver` 唤醒，不重复提交。
 - **发送后**：将 `session/event` 的 `user/message` 与 `agent/assistant-stream` 的首个 `start` 按会话、轮次、步骤和消息 ID 对应。同一条消息不因重试或工具续步重复通知。升级 DSH 时复核这些内部接入点。
