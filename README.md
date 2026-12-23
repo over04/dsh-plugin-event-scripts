@@ -57,6 +57,8 @@ export default handler
 
 ## 用 Agent 开发脚本
 
+启用插件后，输入 `/event-scripts` 可让 Agent 按工作台流程编写或调试 Hook，无需另装技能。
+
 在工作台选择脚本工作区，点击 **在 DSH 中打开**。DSH 以该目录创建或复用普通工作区，打开空白会话。使用「工作区写入」即可编辑。插件不注册 Agent 工具、不注入提示词、不拦截文件工具。
 
 每个工作区是独立的 Node.js 24+ 项目。入口放在 `src/hooks`，共享代码放在 `src/utils`。插件启动时为所有工作区准备一份 `dsh-event-scripts` SDK。用 VS Code 直接打开脚本工作区即可获得 SDK 类型提示和定义跳转。

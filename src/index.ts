@@ -11,10 +11,13 @@ import { registerCommands } from './host/bridge/commands.js'
 import { route } from './host/api.js'
 
 export const name = plugin
+declare const __EVENT_SCRIPTS_SKILL__: { name: string; description: string; content: string; source: 'bundled' }
+
 interface Context extends AgentEvents {
   get<K extends keyof Services>(key:K):Services[K]
   logger: Logger
   effect(install: () => () => unknown, label: string): void
+  inject(keys: ['skills'], ready: (ctx: { skills: { register(skill: typeof __EVENT_SCRIPTS_SKILL__): () => void } }) => void): void
   inject(keys:['commands'],ready:(ctx:Context & {commands:CommandService})=>void):void
   inject(keys:['workspaceRegistry'],ready:(ctx:Context & {workspaceRegistry:NonNullable<Services['workspaceRegistry']>})=>void):void
   inject(keys: ['connection'], ready: (ctx: Context & { connection: { fetch: {
@@ -44,6 +47,7 @@ export function apply(ctx: Context) {
     const release = listen(ctx, runtime, warn)
     return () => { release(); runtime.dispose() }
   }, `${name}: prompt lifecycle`)
+  ctx.inject(['skills'], scope => { scope.skills.register(__EVENT_SCRIPTS_SKILL__) })
   ctx.inject(['commands'],scope=>{
     scope.effect(()=>registerCommands(scope.commands,store,runtime,warn),`${name}: commands`)
   })
