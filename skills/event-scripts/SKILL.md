@@ -5,7 +5,10 @@ description: 使用 DSH「事件脚本」配置自动化、创建脚本工作区
 
 # DSH 事件脚本
 
-DSH 事件脚本用 TypeScript 自动处理输入、提示词和会话事件。一个 Hook 将事件绑定到脚本入口，多个 Hook 可以在同一工作区管理。
+
+用 TypeScript 处理 DSH 事件，例如在发送前整理提示词，或用斜杠命令执行脚本。
+
+一个 **Hook** 把一个事件绑定到一个脚本入口。一个**脚本工作区**可以管理多个 Hook。
 
 ## 使用插件
 
@@ -14,4 +17,7 @@ DSH 事件脚本用 TypeScript 自动处理输入、提示词和会话事件。�
 
 ## 编写脚本
 
-- [管理工作区与 Hook](references/scripts/project.md)
+修改前，先读共享 SDK，了解脚本结构。
+
+- [定位项目、创建工作区与改名](references/scripts/project.md)
+- [创建、修改和解除 Hook 绑定](references/scripts/hooks.md)
