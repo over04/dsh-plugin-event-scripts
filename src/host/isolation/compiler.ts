@@ -6,7 +6,10 @@ import { build } from 'esbuild'
 import type * as TS from 'typescript'
 import { directory, readText, resolveFile } from '../workspace/files.js'
 
-interface Project { root:string; hooks:{id:string; entry:string; event:string}[] }
+import {assist} from './language.js'
+import {configSchema,validateSettings,type Schema,type Assist} from '../../shared/studio.js'
+import type {Hook} from '../../shared/protocol.js'
+interface Project {overlay?:Assist; root:string; hooks:Hook[] }
 
 declare const __HOOK_TYPES__:string
 function project(value:unknown): value is Project {
@@ -38,12 +41,32 @@ async function bundle(root:string, entry:string) {
   return file.text
 }
 
+// Only exported literal objects are accepted. Never evaluate project code for the settings UI.
+function settings(ts:typeof TS,source:TS.SourceFile):Schema {
+  function literal(n:TS.Expression):unknown {
+    if(ts.isAsExpression(n)||ts.isSatisfiesExpression(n)||ts.isParenthesizedExpression(n))return literal(n.expression)
+    if(ts.isStringLiteral(n)||ts.isNoSubstitutionTemplateLiteral(n))return n.text
+    if(ts.isNumericLiteral(n))return Number(n.text)
+    if(n.kind===ts.SyntaxKind.TrueKeyword||n.kind===ts.SyntaxKind.FalseKeyword)return n.kind===ts.SyntaxKind.TrueKeyword
+    if(ts.isPrefixUnaryExpression(n)&&n.operator===ts.SyntaxKind.MinusToken&&ts.isNumericLiteral(n.operand))return -Number(n.operand.text)
+    if(ts.isObjectLiteralExpression(n))return Object.fromEntries(n.properties.map(p=>{
+      if(!ts.isPropertyAssignment(p)||!(ts.isIdentifier(p.name)||ts.isStringLiteral(p.name)))throw Error('配置只接受静态键值')
+      return [p.name.text,literal(p.initializer)]
+    }))
+    throw Error('配置只接受静态字面量')
+  }
+  for(const s of source.statements)if(ts.isVariableStatement(s)&&s.modifiers?.some(m=>m.kind===ts.SyntaxKind.ExportKeyword)){
+    for(const d of s.declarationList.declarations)if(ts.isIdentifier(d.name)&&d.name.text==='config'&&d.initializer)return configSchema.parse(literal(d.initializer))
+  }
+  return {}
+}
+
 /** One TypeScript program per workspace. The host, not the editable project, supplies the SDK contract. */
 async function compile(input: unknown) {
   if (!project(input)) throw Error('无效的编译参数')
   const ts = (await import('typescript')).default
   const failures: {id:string; error:string}[] = []
-  const verified: {id:string; code:string}[] = []
+  const verified: {id:string; code:string;config:Schema}[] = []
   const {root,hooks}=input
   const entries = new Map<string, string>()
   const types = join(root,'.dsh-sdk.d.mts')
@@ -57,7 +80,7 @@ async function compile(input: unknown) {
       entries.set(id, path)
     } catch (error) { failures.push({id, error:`${entry}：${error instanceof Error ? error.message : String(error)}`}) }
   }
-  if (!entries.size) return {failures,verified}
+  if (!entries.size&&!input.overlay) return {failures,verified}
   const options: TS.CompilerOptions = {
     target:ts.ScriptTarget.ES2022, module:ts.ModuleKind.NodeNext, noEmit:true, skipLibCheck:true,
     strict:true, noImplicitAny:false, allowImportingTsExtensions:true, allowJs:true,
@@ -70,11 +93,13 @@ async function compile(input: unknown) {
   const names = [...new Set(hooks.map(h => h.event))]
   const signatures = names.map(name =>
     `export type ${name.replace('.', '_')} = (...args: Parameters<import('dsh-event-scripts').Handler<'${name}'>>) => void`).join('\n')
+  const overlay=input.overlay
   const host = ts.createCompilerHost(options)
   // Resolve the bundled contract even if a local package shadows the SDK in node_modules.
   const {readFile:read, fileExists} = host
   host.fileExists = path => resolve(path) === types || fileExists(path)
-  host.readFile = path => resolve(path) === contract ? signatures : resolve(path) === types ? __HOOK_TYPES__ : read(path)
+  host.readFile = path => overlay && resolve(path)===resolve(root,overlay.path) ? overlay.text : resolve(path) === contract ? signatures : resolve(path) === types ? __HOOK_TYPES__ : read(path)
+  if(overlay)return assist(ts,root,host,options,overlay)
   const program = ts.createProgram([...entries.values(),contract], options, host)
   const checker = program.getTypeChecker()
   const args = program.getSourceFile(contract)
@@ -119,7 +144,11 @@ async function compile(input: unknown) {
     } else if (!checker.isTypeAssignableTo(actual,expected)) {
       failures.push({id,error:`${relative(root,path)}：Hook 参数不匹配，应接收 ${checker.typeToString(expected,source,ts.TypeFormatFlags.InTypeAlias)}`})
     } else {
-      try { verified.push({id,code:await bundle(root,path)}) }
+      try {
+        const config=settings(ts,source)
+        validateSettings(config,hooks.find(h=>h.id===id)?.settings)
+        verified.push({id,config,code:await bundle(root,path)})
+      }
       catch (error) { failures.push({id,error:`${relative(root,path)}：${error instanceof Error?error.message:String(error)}`}) }
     }
   }

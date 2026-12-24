@@ -5,6 +5,7 @@ export interface Tab extends ScriptFile {
   state?: EditorState
   top: number
   left: number
+  conflict?:ScriptFile | 'deleted'
   dirty: boolean
   saving: boolean
 }

@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, globSync, readFileSync } from 'node:fs'
 import { dirname, extname, isAbsolute, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -37,7 +37,10 @@ if (values.length !== 2 || values.some((value) => value !== name)) fail('DSH003'
 if (!JSON.parse(load('tsconfig.json')).compilerOptions?.strict) fail('DSH004', 'tsconfig.json', 'enable strict TypeScript')
 if (!manifest.scripts?.test) fail('DSH005', 'package.json', 'add npm test')
 
-const documents = ['README.md', 'AGENTS.md', '.agents/development.md', 'docs/compatibility.md']
+const documents = [
+  'README.md', 'AGENTS.md', '.agents/development.md', 'docs/compatibility.md',
+  ...globSync('skills/event-scripts/**/*.md', { cwd: root }),
+]
 for (const file of documents) {
   for (const link of load(file).matchAll(/\]\(<?([^\s>)]+)>?\)/g)) {
     const target = link[1].split('#')[0]

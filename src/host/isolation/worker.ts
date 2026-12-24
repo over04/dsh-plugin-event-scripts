@@ -2,10 +2,10 @@ import { Worker } from 'node:worker_threads'
 import type { Hook } from '../../shared/protocol.js'
 
 /** One compilation per activation. No application code or npm scripts run here. */
-export function compileProject(root:string,hooks:Hook[],signal:AbortSignal):Promise<unknown> {
+export function compileProject(root:string,hooks:Hook[],signal:AbortSignal,overlay?:import('../../shared/studio.js').Assist):Promise<unknown> {
   return new Promise((resolve,reject)=>{
     signal.throwIfAborted()
-    const worker=new Worker(new URL('./compiler.js',import.meta.url),{workerData:{root,hooks},execArgv:[]})
+    const worker=new Worker(new URL('./compiler.js',import.meta.url),{workerData:{root,hooks,overlay},execArgv:[]})
     const timeout=setTimeout(()=>finish(Error('项目编译超过 60 秒')),60000)
     const abort=()=>finish(signal.reason)
     let settled=false

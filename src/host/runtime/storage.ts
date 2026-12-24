@@ -12,7 +12,7 @@ import type {Snapshot} from '../../shared/wire.js'
 const selector=z.object({owner:z.enum(['hook','session','project']),kind:z.enum(['state','cache']),key:z.string().min(1).max(256)})
 const file=z.object({id:z.uuid()})
 const condition=z.strictObject({if_version:z.uuid().nullable()})
-const rpc=z.discriminatedUnion('op',[
+export const rpc=z.discriminatedUnion('op',[
   z.strictObject({op:z.literal('variable'),scope:z.enum(scopes),namespace:z.string().min(1).max(128),
     key:z.string().min(1).max(256),initial:z.json(),action:z.enum(variableOps),args:z.array(z.json()).max(2)}),
   file.extend({op:z.literal('list')}),file.extend({op:z.literal('read'),path:z.string().max(800)}),
@@ -85,6 +85,35 @@ export class Storage {
     })
   }
 
+  variables(){return this.serial(async()=>{
+    const rows=[]
+    for(const [key,item] of await this.load()){
+      const parts:unknown=JSON.parse(key)
+      if(!Array.isArray(parts)||parts[0]!=='variable'||parts[1]!==this.profile)continue
+      const [, ,scope,owner,namespace,name]=parts
+      rows.push({key,version:item.version,scope,owner,namespace,name,value:item.value,bytes:Buffer.byteLength(JSON.stringify(item.value)),...this.meta.get(key)})
+    }
+    return rows
+  })}
+  private meta=new Map<string,{initial:unknown;writers:string[];conflict:boolean}>()
+  reset(entries:{key:string;version:string}[],signal:AbortSignal){return this.serial(async()=>{
+    const next=new Map(await this.load())
+    for(const {key,version} of entries){
+      const parts:unknown=JSON.parse(key)
+      if(!Array.isArray(parts)||parts[0]!=='variable'||parts[1]!==this.profile||next.get(key)?.version!==version)throw Error('变量已变化，请刷新')
+      next.delete(key)
+    }
+    await this.commit(next,false,signal);for(const {key} of entries)this.meta.delete(key);return true
+  })}
+  purge(id:string,signal:AbortSignal){return this.serial(async()=>{
+    const next=new Map(await this.load())
+    for(const map of [next,this.cache])for(const key of map.keys()){
+      const parts:unknown=JSON.parse(key)
+      if(Array.isArray(parts)&&(parts[0]===id||(parts[0]==='variable'&&parts[1]===this.profile&&parts[2]==='workspace'&&parts[3]===id))){map.delete(key);this.meta.delete(key)}
+    }
+    await this.commit(next,false,signal)
+  })}
+
   async call(store:Store,s:Snapshot,sessionId:string|undefined,body:string,signal:AbortSignal) {
     const action=rpc.parse(JSON.parse(body))
     signal.throwIfAborted()
@@ -99,6 +128,13 @@ export class Storage {
       if (action.op==='variable') {
         const id=variableKey(action,this.profile,s.workspace.id,hasSessionId(s.type)?sessionId:undefined)
         const records=await this.load(), old=records.get(id)
+        if(this.meta.size<8192||this.meta.has(id)){
+          const info=this.meta.get(id)??{initial:action.initial,writers:[] as string[],conflict:false}
+          info.conflict ||= JSON.stringify(info.initial)!==JSON.stringify(action.initial)
+          const source=s.workspace.name+' / '+s.hook.name
+          if(!info.writers.includes(source)&&info.writers.length<20)info.writers.push(source)
+          this.meta.set(id,info)
+        }
         const change=evaluateVariable(action,old?.value)
         if (change.write!==undefined || (change.remove && old)) {
           const next=new Map(records)

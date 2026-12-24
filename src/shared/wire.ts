@@ -10,6 +10,7 @@ export interface History {
 }
 export interface ProjectData {id:string; name:string; path:string; members:string[]}
 export interface Snapshot {
+  settings?:Record<string,string|number|boolean>
   cwd?:string; project?:ProjectData; commands:{name:string;description:string;accepts_attachments:boolean}[]
   id:string; root_id:string; deadline_ms:number; hook:HookSummary; workspace:WorkspaceData; target?:WorkspaceData
   providers:WireProvider[]; model:ModelRef | null; history:History

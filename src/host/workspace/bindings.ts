@@ -1,3 +1,4 @@
+import { recipe } from '../../shared/templates.js'
 import { randomUUID } from 'node:crypto'
 import { writeFile } from 'node:fs/promises'
 import { entryFor, type Change, type Hook } from '../../shared/protocol.js'
@@ -51,7 +52,7 @@ export class Bindings {
           await this.disk.read(id, entry)
         } else {
           const path = await this.disk.resolve(id, entry, true)
-          try { await writeFile(path, template(action.event), { flag: 'wx', mode: 0o600 }) }
+          try { await writeFile(path, action.template?recipe(action.template,action.event):template(action.event), { flag: 'wx', mode: 0o600 }) }
           catch (error) {
             if (error instanceof Error && 'code' in error && error.code === 'EEXIST') throw Error('文件已存在，入口文件名不能重复')
             throw error
@@ -66,6 +67,15 @@ export class Bindings {
         if (!item) throw Error('Hook 不存在或已移除')
         if (action.op === 'edit') {
           if (item.event!==action.event) ws.enabled=false
+          if (action.path && action.path!==item.entry) {
+            if (hooks.some(h=>h.entry===action.path)) throw Error('入口文件名已使用')
+            await this.disk.read(id,action.path); item.entry=action.path; ws.enabled=false
+          }
+          if (action.enabled!==undefined) item.enabled=action.enabled
+          if (action.rules) item.rules=action.rules
+          if (action.settings) item.settings=action.settings
+          if (item.commandName!==commandName || action.settings || action.rules) ws.enabled=false
+          delete item.error
           item.name=action.name; item.event=action.event; item.commandName=commandName
         }
         else if (action.op === 'enable') {

@@ -59,6 +59,6 @@ async function historical_usage(session: Session) {
 }
 ```
 
-- **事件与历史。** 事件绑定的路径为 `session.turn`、`turn.step`、`step.attempt`。历史查询依次使用 `session.turns`、`turn.steps`、`step.attempts`。历史对象不附带隐含的活动子项。集合查询固定读取版本，提前结束迭代即停止取数。
-- **统计与容量。** `session.usage.total_tokens` 为累计消耗。`session.context.remaining_tokens` 为上下文余量。`project.sessions.report(period)` 汇总项目内会话，`session.catalog.report(period)` 汇总获准统计的会话。均按结算时间 `[from_ms, to_ms)` 统计，按服务方与模型联合分组。
-- **统计口径。** `(session_id, turn, step, attempt_id)` 唯一标识一次请求。流式累计值按序号覆盖，结算后只计一次。仅有步骤汇总时暂用汇总，明细齐全后整体替换。缓存与推理明细不重复相加。缺失值为 `null`，不完整汇总标记 `partial`。
+- 当前事件关联的对象路径为 `session.turn`、`turn.step`、`step.attempt`。历史查询依次使用 `session.turns`、`turn.steps`、`step.attempts`。历史对象不附带隐含的活动子项。一次集合查询使用同一版本的数据。迭代结束时停止读取。
+- `session.usage.total_tokens` 为累计消耗。`session.context.remaining_tokens` 为上下文余量。`project.sessions.report(period)` 汇总项目内会话，`session.catalog.report(period)` 汇总获准统计的会话。均按结算时间 `[from_ms, to_ms)` 统计，按服务方与模型联合分组。
+- `(session_id, turn, step, attempt_id)` 唯一标识一次请求。流式累计值按序号覆盖，结算后只计一次。缺少请求明细时使用步骤汇总，明细齐全后替换汇总值。缓存与推理明细不重复相加。缺失值为 `null`，不完整汇总标记 `partial`。

@@ -1,7 +1,8 @@
+import { Toolbox } from '../toolbox/index.js'
 import { React, ui } from '../platform/native.js'
 import { Editor } from '../editor/editor.js'
 import { DebugPanel } from '../debug/panel.js'
-import type { PanelScope } from '../platform/host.js'
+import { endpointUrl, type PanelScope } from '../platform/host.js'
 import type { Studio } from '../state/studio.js'
 import { pref } from '../state/project.js'
 import { Dialogs } from '../dialogs/index.js'
@@ -36,29 +37,36 @@ export function Workbench({studio, scope, menu}: {studio: Studio; scope: PanelSc
   React.useSyncExternalStore(studio.subscribe, studio.snapshot)
   React.useEffect(() => {
     void studio.load()
+    const url=endpointUrl();url.searchParams.set('stream','changes')
+    const events=new EventSource(url)
+    events.onmessage=()=>void studio.load()
+    const visible=()=>{if(!document.hidden)void studio.load()}
+    document.addEventListener('visibilitychange',visible)
     const regain = () => void studio.load()
     const updateCatalog = () => void studio.load(true)
     window.addEventListener('focus', regain)
     window.addEventListener('es:hook-disabled', updateCatalog)
-    return () => { window.removeEventListener('focus', regain); window.removeEventListener('es:hook-disabled', updateCatalog) }
+    return () => { events.close();document.removeEventListener('visibilitychange',visible);window.removeEventListener('focus', regain); window.removeEventListener('es:hook-disabled', updateCatalog) }
   }, [studio])
   const notice = studio.notice
   return <div className="es-workbench" onKeyDownCapture={e => {
     const active = studio.project?.active
-    if (!studio.debug && active && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+    if (!studio.debug && !studio.tool && active && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
       e.preventDefault(); e.stopPropagation(); void studio.tabs.save(active)
     }
   }}>
     <nav className="es-nav" aria-label="事件脚本" data-window-drag>
-      <button type="button" aria-pressed={!studio.debug} onClick={() => {studio.debug=false; studio.publish()}}>
+      <button type="button" aria-pressed={!studio.debug&&!studio.tool} onClick={() => {studio.debug=false;studio.closeTool();void studio.load()}}>
         <ui.IconCodeOutlineRegular size={16}/>工作台</button>
       <button type="button" aria-pressed={studio.debug} onClick={() => studio.showDebug()}>
         <ui.IconTerminalOutlineRegular size={16}/>调试</button>
+      <button type="button" aria-pressed={!!studio.tool} onClick={()=>studio.openTool(studio.workspace?'检查':'管理')}>工具箱</button>
+      {!studio.tool&&!studio.debug&&studio.workspace&&<><button type="button" onClick={()=>studio.openTool('检查')}>检查</button><button type="button" onClick={()=>studio.openTool('试运行')}>试运行</button></>}
       {!studio.debug && studio.workspace && studio.openDirectory && <button type="button" className="es-open-dsh"
         title={`在 DSH 中打开「${studio.workspace.name}」`} disabled={studio.opening} onClick={()=>void studio.openInDSH(studio.current)}>
         <ui.IconFolderOpenOutlineRegular size={16}/>{studio.opening?'正在打开…':'在 DSH 中打开'}</button>}
     </nav>
-    {studio.debug ? <DebugPanel studio={studio}/> : <div className="es-grid" data-pane={studio.pane}>
+    {studio.tool?<Toolbox studio={studio}/>:studio.debug ? <DebugPanel studio={studio}/> : <div className="es-grid" data-pane={studio.pane}>
       <Projects studio={studio} menu={menu}/>
       <Divider name="es-project-width" label="调整工作区列表宽度" initial={190}/>
       <Files studio={studio} project={studio.project} scope={scope} menu={menu}/>

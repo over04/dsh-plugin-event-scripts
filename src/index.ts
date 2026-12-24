@@ -1,3 +1,6 @@
+import {ScriptPolicy,type ToolRegistry} from './host/skill/policy.js'
+import {actionsFor} from './host/skill/actions.js'
+import {inbox} from './host/skill/inbox.js'
 import { fileURLToPath } from 'node:url'
 import { observeProjects } from './host/bridge/projects.js'
 import type { Logger } from './host/runtime/execute.js'
@@ -23,6 +26,7 @@ interface Context extends AgentEvents {
   get<K extends keyof Services>(key:K):Services[K]
   logger: Logger
   effect(install: () => () => unknown, label: string): void
+  inject(keys:['tools'],ready:(ctx:Context & {tools:ToolRegistry})=>void):void
   inject(keys: ['skills'], ready: (ctx: { skills: { register(definition: typeof skill): () => void } }) => void): void
   inject(keys:['sessionPersistence'],ready:(ctx:{sessionPersistence:{stat(id:string):Promise<unknown>}})=>void):void
   inject(keys:['commands'],ready:(ctx:Context & {commands:CommandService})=>void):void
@@ -37,6 +41,7 @@ export function apply(ctx: Context) {
   const warn = (error: unknown) => ctx.logger.warn(`[${name}] ${problem(error)}`)
   const notifications = new Notifications()
   const logs = new DebugLogs()
+  void logs.resume().catch(warn)
   const store = new Store(warn, (text,changed) => changed
     ? notifications.send(null,{level:'warning',text:text.slice(0,500),holdMs:2200})
     : notifications.failure(text), logs)
@@ -50,8 +55,12 @@ export function apply(ctx: Context) {
     get agents() { return ctx.get('agents') },
     get llm() { return ctx.get('llm') },
   })
+  const policy=new ScriptPolicy(skill.resourceBase.path)
+  const run=actionsFor(store,runtime)
+  ctx.inject(['tools'],scope=>scope.effect(()=>policy.install(scope.tools,run),`${name}: script mode`))
+  void store.ready.then(()=>inbox(store.disk.root,store.signal,run,warn)).catch(warn)
   ctx.effect(() => {
-    const release = listen(ctx, runtime, warn)
+    const release = listen(ctx, runtime, warn,policy)
     return () => { release(); runtime.dispose() }
   }, `${name}: prompt lifecycle`)
   ctx.inject(['skills'], scope => { scope.skills.register(skill) })

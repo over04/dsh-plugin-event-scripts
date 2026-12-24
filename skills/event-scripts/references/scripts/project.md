@@ -1,37 +1,38 @@
 # 脚本工作区
 
-## 定位项目
+脚本工作区保存源码和 Hook 绑定。DSH 侧栏中的工作区管理会话。
 
-在技能根目录运行：
+## 工作区查询
 
-```sh
-node scripts/event-scripts.mjs \
-  --action list
+`list` 返回工作区列表。指定 `workspace` 时按完整名称匹配。
+
+```json
+{"action":"list","workspace":"写作"}
 ```
 
-| 位置 | 用途 |
+| 返回字段 | 含义 |
 | --- | --- |
-| `root` | 脚本工作区根目录 |
-| `entry` | 脚本入口，相对于 `root` |
-| `../../node_modules/dsh-event-scripts/index.d.ts` | 共享 SDK，相对于 `root` |
+| `workspaces[].root` | 脚本工作区根目录 |
+| `workspaces[].revision` | 工作区配置版本 |
+| `workspaces[].hooks[].entry` | 入口文件相对于根目录的路径 |
 
-## 新建工作区
+## 工作区管理
 
-用户没有指定工作区时，先询问是使用已有工作区还是新建一个。
+| 操作 | 参数与结果 |
+| --- | --- |
+| `create` | `workspace` 指定新名称。新工作区默认关闭 |
+| `rename` | `workspace` 指定原名称，`name` 指定新名称，`expected` 指定当前配置版本 |
+| `duplicate` | `name` 指定副本名称。副本默认关闭，工作区与绑定均分配新 ID |
+| `export` | 返回脚本包，不含已保存的变量值 |
+| `delete` | 提交删除请求。`pending` 表示等待用户在工作台确认 |
+| `status` | 返回当前源码版本、验收版本、运行版本及开关状态 |
 
-```sh
-node scripts/event-scripts.mjs \
-  --action create \
-  --workspace "日常"
+### 工作区创建示例
+
+```json
+{"action":"create","workspace":"写作"}
 ```
 
-## 工作区改名
+---
 
-用 `--workspace` 指定当前名称，用 `--name` 指定新名称。
-
-```sh
-node scripts/event-scripts.mjs \
-  --action rename \
-  --workspace "日常" \
-  --name "写作"
-```
+[技能目录](../../SKILL.md) · [绑定](hooks.md) · [工作台](../user/workbench.md)

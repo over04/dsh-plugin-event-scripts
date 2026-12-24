@@ -50,7 +50,12 @@ try {
   page.on('pageerror',e => {errors.push(clear(e.message)); console.error(clear(e.stack ?? e.message).slice(0,650))})
   page.on('console',m => {if(m.type()==='error' || /event-scripts/.test(m.text())) console.error(clear(m.text()).slice(0,400))})
   await page.goto(url,{waitUntil:'domcontentloaded'})
-  await run(page, shot, mock)
+  const skill=async (...args)=>{
+    const cli=join(project,'skills/event-scripts/scripts/event-scripts.mjs')
+    const {stdout}=await promisify(execFile)(process.execPath,[cli,...args],{cwd,env,timeout:35000})
+    return JSON.parse(stdout)
+  }
+  await run(page, shot, mock,skill)
   assert.deepEqual(errors,[])
 } catch (error) {
   if (page) {

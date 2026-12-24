@@ -70,7 +70,7 @@ export function LogRow({item,index,selected,select}: {item:LogRecord; index:Filt
       <span className="es-log-name" title={`${item.workspace} / ${item.hook}`}>{item.hook}</span>
       <span className="es-log-event" title={events[item.event].label}>{item.event}</span>
       <span className="es-session" title={`${dsh} / ${title}`}>{title}</span>
-      <span className="es-log-text">{item.text}</span>
+      <span className="es-log-text">{item.repeats&&`×${item.repeats} `}{item.text}</span>
     </button>
   </li>
 }

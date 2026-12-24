@@ -36,6 +36,8 @@ type SubmissionRun = HookRun & {readonly hook:Writable<Hook>; readonly submissio
 export interface BaseContext<R extends HookRun = HookRun, HasSession extends boolean = false> {
   /** 获取本次调用的服务方、模型和容量快照。 */
   get_settings():Settings
+  /** 工作台确认的入口静态配置（包含默认值）。 */
+  get_config():Readonly<Record<string,number|boolean|string>>
   /** 获取执行标识、绑定、截止时间及调试日志。 */
   get_run():R
   /** 脚本所在工作区，区别于工作区事件的被操作目标。 */

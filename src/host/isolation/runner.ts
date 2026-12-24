@@ -24,9 +24,14 @@ const transport={
   },
 }
 
-async function run({code,event,snapshot}:SandboxInput & {code:string}) {
+async function run({code,event,snapshot,loadOnly}:SandboxInput & {code:string;loadOnly?:boolean}) {
   Object.defineProperty(globalThis,'__dshContent',{value:Content})
   const url='data:text/javascript;base64,'+Buffer.from(code).toString('base64')
+  if(loadOnly){
+    const entry=await import(url)
+    if(typeof entry.default!=='function')throw Error('入口必须 default 导出函数')
+    send(JSON.stringify({kind:'result'}));return
+  }
   const result=await invoke({event,snapshot},transport,()=>import(url))
   send(result)
 }

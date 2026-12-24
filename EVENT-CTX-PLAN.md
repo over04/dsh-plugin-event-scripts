@@ -1,8 +1,8 @@
-# 事件脚本增强实施计划：领域对象与事件
+# 事件脚本对象与事件设计
 
-**接口契约。** 所有脚本统一使用 [SDK 声明](src/shared/hooks.d.ts)。事件目录为实施范围，工作台只列出已接通的事件。宿主适配基线为 DSH `0.3.0-rc.4`。
+本文记录面向 DSH `0.3.0-rc.4` 的接口设计。脚本使用当前版本的 [SDK 声明](src/shared/hooks.d.ts)。工作台仅列出已实现的事件。
 
-[已接通事件](src/shared/events.ts) · [运行规则](.agents/development.md) · [使用示例](README.md#快速上手)
+[已实现事件](src/shared/events.ts) · [运行规则](.agents/development.md) · [使用示例](README.md#使用示例)
 
 ## 对象与生命周期
 
@@ -12,13 +12,13 @@
 - [图片、附件、引用与摘录](docs/design/media.md)
 - [命令、技能与确认](docs/design/commands.md)
 - [草稿、状态与缓存](docs/design/storage.md)
-- [对象职责与复用](docs/design/ownership.md)
-- [宿主边界、防递归与验收](docs/design/lifecycle.md)
+- [对象职责与共享](docs/design/ownership.md)
+- [宿主权限、递归限制与验收](docs/design/lifecycle.md)
 
 <a id="events"></a>
 ## 事件目录
 
-所有事件均包含 `type` 和 `timestamp`。会话事件另含 `sessionId`。字段名末尾的 `?` 表示可选字段。新增事件均为插件拟定义的映射，依赖相应的宿主或客户端能力。
+所有事件均包含 `type` 和 `timestamp`。会话事件另含 `sessionId`。字段名末尾的 `?` 表示可选字段。拟新增的事件须由宿主或客户端提供相应数据。
 
 - [输入、内容、命令与技能](docs/design/events/input.md)
 - [轮次、流、工具与代理](docs/design/events/turn.md)

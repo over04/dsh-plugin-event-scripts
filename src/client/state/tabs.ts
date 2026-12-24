@@ -9,26 +9,36 @@ export class Tabs {
   async refresh() {
     const project = this.context.project
     if (!project) return
-    const tab = project.active
-    if (tab && !tab.dirty && !tab.saving) void this.reloadClean(project, tab)
+    const id=this.context.current
     const seq = ++project.sequence
     project.loading = true
     this.context.publish()
     try {
       const items = await call({ op:'tree', id:this.context.current }, tree, this.context.signal)
-      if (seq === project.sequence) project.files = items
+      if (seq === project.sequence) {
+        project.files = items
+        for(const tab of [...project.tabs]){
+          if(tab.saving)continue
+          if(!items.some(f=>f.path===tab.path)){
+            if(tab.dirty)tab.conflict='deleted'
+            else if(this.context.project===project&&!this.context.busy)this.close(tab)
+          }else if(tab===project.active||tab.dirty)void this.reloadClean(project,tab,id)
+        }
+      }
     } catch (error) { this.context.fail(error) }
     finally { if (seq === project.sequence) { project.loading = false; this.context.publish() } }
   }
 
-  private async reloadClean(project: Project, tab: Tab) {
+  private async reloadClean(project: Project, tab: Tab,id:string) {
     const previous = tab.revision, path = tab.path
     try {
-      const disk = await call({op:'read', id:this.context.current, path}, file, this.context.signal)
-      if (tab.path !== path || disk.revision === previous || tab.dirty || tab.saving || tab.revision !== previous) return
+      const disk = await call({op:'read', id, path}, file, this.context.signal)
+      if (tab.path !== path || tab.saving || tab.revision !== previous) return
+      if(disk.revision===previous){if(tab.conflict){tab.conflict=undefined;this.context.publish()}return}
+      if(tab.dirty){tab.conflict=disk;this.context.publish();return}
       const index = project.tabs.indexOf(tab)
       if (index < 0) return
-      const updated = { ...tab, ...disk, state: undefined }
+      const updated = { ...tab, ...disk, conflict:undefined,state: undefined }
       project.tabs[index] = updated
       if (project.active === tab) project.active = updated
       this.context.publish()
@@ -36,6 +46,13 @@ export class Tabs {
   }
 
 
+  resolve(tab:Tab,mode:'reload'|'merge'){
+    const project=this.context.project,remote=tab.conflict
+    if(!remote||remote==='deleted'||!project||tab.saving)return
+    const index=project.tabs.indexOf(tab);if(index<0)return
+    const next:Tab={...tab,...remote,state:mode==='merge'?tab.state:undefined,dirty:mode==='merge',conflict:undefined}
+    project.tabs[index]=next;project.active=next;this.context.publish()
+  }
   activate(path: string, directory: boolean) {
     if (!directory) { void this.open(path); return }
     const project = this.context.project
@@ -58,6 +75,7 @@ export class Tabs {
         project.tabs.push(tab)
       } catch (error) { this.context.fail(error); return }
     }
+    if(project.tabs.includes(tab)&&tab.state&&!tab.dirty)void this.reloadClean(project,tab,this.context.current)
     project.active = tab
     if (this.context.project === project) this.context.pane = 'editor'
     this.context.publish()
@@ -87,7 +105,7 @@ export class Tabs {
       tab.text = text
       tab.dirty = tab.state.sliceDoc() !== text
       this.context.notify('文件已保存', true)
-    } catch (error) { this.context.fail(error) }
+    } catch (error) { this.context.fail(error);if(this.context.project)void this.refresh() }
     finally { tab.saving = false; this.context.publish() }
   }
 }

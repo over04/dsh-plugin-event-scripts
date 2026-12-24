@@ -99,6 +99,18 @@ export interface EventData {
   'request.contextChanged': { turn:number; step:number; provider:string; model:string; contextLimit?:number }
   /** 模型容量变化。只读，返回值忽略。 */
   'model.capacityChanged': { oldLimit:number; newLimit:number }
+  /** 单次请求用量（含重试与压缩，按请求标识去重）。 */
+  'usage.requestRecorded': { requestId:string; kind:"normal"|"retry"|"compaction"; provider:string|null; model:string|null; usage:Usage }
+  /** 压缩请求用量结算（不并入步骤统计）。 */
+  'usage.compactionRecorded': { requestId:string; compactionId:string; provider:string|null; model:string|null; usage:Usage; beforeTokens:number|null; afterTokens:number|null }
+  /** 开始压缩上下文。 */
+  'compaction.started': { compactionId:string }
+  /** 压缩已完成。 */
+  'compaction.completed': { compactionId:string }
+  /** 压缩失败。 */
+  'compaction.failed': { compactionId:string; error:string }
+  /** 压缩已取消。 */
+  'compaction.cancelled': { compactionId:string; error:string }
   /** 步骤结束且有用量时触发，合计本步全部尝试；可立即通知来源会话。 */
   'usage.stepRecorded': { turn:number; step:number; usage:Usage }
   /** 轮次结束时汇总各步。只关联轮次，不假设存在最后一步。 */

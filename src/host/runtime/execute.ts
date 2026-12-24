@@ -10,7 +10,7 @@ import type {Notifications} from '../diagnostics/notifications.js'
 import type {Store} from '../workspace/store.js'
 
 export class HandlerException extends Error {}
-const message=z.discriminatedUnion('kind',[
+export const message=z.discriminatedUnion('kind',[
   z.object({kind:z.literal('failure'),text:z.string().max(4096)}),
   z.object({kind:z.literal('exception'),text:z.string().max(4096)}),
   z.object({kind:z.literal('result'),value:z.unknown().optional(),plan:z.unknown().optional()}),

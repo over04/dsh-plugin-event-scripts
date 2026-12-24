@@ -1,4 +1,6 @@
 import {z} from 'zod'
+import {Metrics,Observers} from '../diagnostics/metrics.js'
+import type {RequestData} from '../../shared/studio.js'
 import type {EventName, EventOf, ScriptEvent} from '../../shared/hooks.js'
 import {canSubmit} from '../../shared/events.js'
 import { enter, problem } from '../../shared/protocol.js'
@@ -19,10 +21,17 @@ export class Runtime {
   private readonly executor:Executor
   readonly deliveries:Deliveries
   private providers?:ReturnType<typeof catalog>
-  private pending=0
-  private tail:Promise<unknown>=Promise.resolve()
+  private stats=new Metrics()
+  private observers=new Observers(this.stats,message=>this.logger.warn(message))
+  inspect(c:Extract<RequestData,{action:'metrics'|'variables'|'reset'|'logging'|'settings'}>){
+    if(c.action==='variables')return this.storage.variables()
+    if(c.action==='reset')return this.storage.reset(c.entries,this.lifetime.signal)
+    if(c.action==='metrics')return this.stats.view(this.observers.pending)
+    return this.logs.settings(c.action==='logging'?c:undefined)
+  }
   constructor(private readonly store:Store,private readonly logger:Logger,readonly notifications:Notifications,
     readonly logs:DebugLogs,private readonly services:Services={}) {
+    store.onPurge=id=>this.storage.purge(id,this.lifetime.signal)
     store.onDisabled=target=>this.observe({type:'workspace.disabled',workspaceId:target.id,
       name:target.name,timestamp:Date.now()},{target})
     this.deliveries=new Deliveries(e=>logger.warn(problem(e)))
@@ -34,6 +43,8 @@ export class Runtime {
   reconcileSessions(stat:(id:string)=>Promise<unknown>) {
     return this.executor.storage.reconcile(stat,this.lifetime.signal)
   }
+  get sandbox(){return this.services.sandbox}
+  get storage(){return this.executor.storage}
   invalidateModels() {this.providers=undefined}
   agent(id:string) {return this.services.agents?.get(id)}
   has(type:EventName) {return this.store.has(type)}
@@ -42,11 +53,9 @@ export class Runtime {
     if (this.lifetime.signal.aborted) return
     const targets=this.store.targets(event.type)
     if (!targets.length) return
-    if (this.pending>=128) {this.logger.warn('事件脚本观察队列已满：'+event.type);return}
     const session=source.session??source.agent?.session
     const seq=session?.seq
-    this.pending++
-    this.tail=this.tail.then(()=>this.run(event,undefined,source,seq,targets)).catch(e=>this.logger.warn(problem(e))).finally(()=>{this.pending--})
+    this.observers.submit('sessionId' in event?event.sessionId:'',event.type,()=>this.run(event,undefined,source,seq,targets))
   }
 
   async run<E extends ScriptEvent>(original:E,cancel?:AbortSignal,source:Binding={},seq?:number,
@@ -57,6 +66,7 @@ export class Runtime {
     if (signal.aborted || !targets.some(target=>!target.generation.aborted)) return original
     const scope=new EventScope(this.services,original,source,seq)
     const {agent,root,blocks,sid}=scope
+    const history=await scope.history
     const providers=await (this.providers??=catalog(this.services.llm,this.lifetime.signal).catch(error=>{
       this.logger.warn(problem(error));this.invalidateModels();return []
     }))
@@ -66,14 +76,20 @@ export class Runtime {
       for (const hook of ws.hooks) {
         if (!hook.enabled || hook.event!==original.type || (source.hookId && source.hookId!==hook.id)) continue
         if (signal.aborted) return current
+        if(!scope.permits(hook)){this.stats.record(ws,hook,root,'',Date.now(),'跳过：不在作用范围');continue}
         const build=this.store.prepare(ws.id,hook)
         if (!build || build.signal!==generation) continue
         const running=AbortSignal.any([signal,build.signal])
+        const start=Date.now(),before=JSON.stringify(current)
+        this.store.triggered.set(ws.id,start)
+        let runId='',outcome='完成',failure:unknown
         try {
-          const snapshot=scope.forHook(ws,hook,current,providers)
+          const snapshot=scope.forHook(ws,hook,current,providers,history)
+          snapshot.settings=build.settings;runId=snapshot.id
           const {value,plan}=await this.executor.execute(ws,hook,current,snapshot,build.code,running)
           if (running.aborted || !canSubmit(current.type) || !this.store.active(ws.id,hook)) continue
           if (value===null) {
+            outcome=plan?'替换':'拦截'
             if (plan===undefined) return null
             // The handler already intercepted the original. Admission cannot undo that decision.
             try {
@@ -109,11 +125,18 @@ export class Runtime {
           }
         } catch (error) {
           if (!running.aborted) {
+            outcome='异常';failure=error
             const reason=error instanceof z.ZodError?`返回值不符合 ${hook.event} 约定：${error.issues[0]?.path.join('.') || '应返回事件或 null'}`:problem(error)
             this.logs.append(ws,hook,'runtime','error',reason,sid)
             this.logger.warn(`${ws.name} / ${hook.name}: ${reason}`)
             if (!(error instanceof HandlerException)) await this.store.disable(ws.id,hook,reason,build.signal)
           }
+        } finally {
+          if(running.aborted)outcome='已取消'
+          else if(outcome==='完成'&&before!==JSON.stringify(current))outcome='改写'
+          const count=this.stats.record(ws,hook,root,runId,start,outcome,this.store.version(ws.id))
+          if(hook.rules?.failLimit&&count>=hook.rules.failLimit&&failure instanceof HandlerException)
+            await this.store.disable(ws.id,hook,'连续异常 '+count+' 次，已停用',build.signal)
         }
       }
     }
@@ -125,7 +148,7 @@ export class Runtime {
     if (!this.deliveries.claim('input:'+sessionId+':'+submissionId)) return null
     const agent=this.agent(sessionId)
     let ticket:string|undefined
-    const binding:Binding={root:submissionId,agent}
+    const binding:Binding={human:true,root:submissionId,agent}
     // Draft-local receipt IDs are never treated as durable attachments.
     if (agent&&!attachmentCount) binding.stage=commit=>{ticket=this.deliveries.ticket(agent,commit)}
     let {text,mode}=event

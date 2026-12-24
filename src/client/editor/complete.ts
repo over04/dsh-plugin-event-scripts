@@ -12,7 +12,7 @@ export function completeContext(studio: Studio, path: string, context: Completio
   const edit = canSubmit(hook.event)
   const {scope,message}=events[hook.event]
   const members:Record<string,Record<string,string>> = {
-    ctx: {get_settings:'() → Settings', get_run:'() → HookRun',
+    ctx: {get_config:'() → 脚本参数',get_settings:'() → Settings', get_run:'() → HookRun',
       get_script_workspace:'() → ScriptWorkspace',get_client:'() → Client',get_vars:'(schema) → Variables',
       ...(scope==='workspace' ? {get_workspace:'() → ScriptWorkspace'} : scope==='session' ? {get_session:'() → Session'} : {get_project:scope==='closed'?'() → ProjectSummary':'() → Project'}),
       ...(scope==='member' ? {get_session_ref:'() → 会话标识'} : {}),

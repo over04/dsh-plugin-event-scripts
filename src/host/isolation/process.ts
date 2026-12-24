@@ -10,7 +10,7 @@ const runner=fileURLToPath(new URL('./runner.js',import.meta.url))
 const limit=8*1024*1024
 
 /** Each job gets a fresh process. Never inherit DSH credentials, preloads or the caller's file policy. */
-export async function runProcess<T>(sandbox:ProcessSandbox|undefined, job:SandboxInput & {code:string}, signal:AbortSignal,
+export async function runProcess<T>(sandbox:ProcessSandbox|undefined, job:SandboxInput & {code:string;loadOnly?:boolean}, signal:AbortSignal,
   receive:(value:unknown,reply:(value:unknown)=>void)=>{result:T}|undefined):Promise<T> {
   if (!sandbox) throw Error('DSH 进程沙箱不可用')
   const deadline=AbortSignal.timeout(Math.max(1,job.snapshot.deadline_ms-Date.now()))

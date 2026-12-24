@@ -3,7 +3,7 @@
 <a id="objects"></a>
 # 1. 函数入口与对象归属
 
-`ctx` 只声明方法。方法返回事件绑定的对象；对象持有数据、关联对象和业务行为。以下示例读取模型设置，并将一次输入替换为两条消息。
+`ctx` 的方法返回当前事件关联的对象。示例从模型设置中读取数据，并将一次输入替换为两条消息。
 
 ```ts
 function inspect_models(ctx: Context<"input.beforeSubmit">) {
@@ -28,14 +28,14 @@ export default async function split(event: Incoming, ctx: Context<"input.beforeS
 
 | 根方法 | 可用事件 | 返回对象及其职责 |
 | --- | --- | --- |
-| `ctx.get_settings()` | 所有事件 | `Settings`：授权配置快照。服务方拥有模型，模型拥有模态、上下文上限和估算能力。 |
-| `ctx.get_run()` | 所有事件 | `HookRun`：本次执行、脚本绑定、来源、临时资源。仅投递事件装配 `submission`。 |
-| `ctx.get_session()` | 会话事件 | `Session`：会话项目、工作目录、消息、轮次、队列和会话状态。 |
+| `ctx.get_settings()` | 所有事件 | `Settings` 包含获准访问的服务方及模型。模型提供支持的输入类型、上下文上限和用量估算方法。 |
+| `ctx.get_run()` | 所有事件 | `HookRun` 记录本次执行、脚本绑定、来源和临时资源。仅投递事件提供 `submission`。 |
+| `ctx.get_session()` | 会话事件 | `Session` 包含所属项目、工作目录、消息、轮次、队列和会话状态。 |
 | `ctx.get_client()` | 客户端事件 | `ClientSnapshot` 记录窗口身份。活动窗口提供 `Client` 的交互行为；输入事件另有版本化草稿。 |
 | `ctx.get_project()` | DSH 项目事件 | `Project` 拥有根目录和成员会话。会话通过 `session.project` 引用所属项目。关闭事件仅返回 `ProjectSummary`。 |
 | `ctx.get_workspace()` | 脚本工作区及绑定事件 | `ScriptWorkspace` 是事件涉及的工作区，删除后只提供 `WorkspaceSummary`。脚本执行位置由 `run.hook.workspace` 指明。 |
 
-**命名规则。** 对象和单值使用单数，集合使用复数。`session.turn` 是触发轮次，`session.turns` 是可查阅的轮次集合。`settings.providers` 是已加载的数据，`settings.get_models()` 是从这些数据推导的结果。读取方法用 `get_`，设置值用 `set_`，业务动作使用 `send`、`save`、`quote` 等动词。SDK 成员采用蛇形命名；事件名及已有事件载荷沿用原协议。
+对象名和单值属性名使用单数，集合名使用复数。`session.turn` 是触发轮次，`session.turns` 是可查阅的轮次集合。`settings.providers` 是已加载的数据，`settings.get_models()` 是从这些数据推导的结果。读取方法用 `get_`，设置值用 `set_`，操作方法使用 `send`、`save`、`quote` 等动词。SDK 成员名采用小写字母，单词之间以下划线分隔。事件名和事件字段沿用原协议。
 
 <a id="settings"></a>
 ### 1.1 设置、服务方与模型
@@ -84,13 +84,13 @@ class Settings {
 }
 ```
 
-- **数据装配。** 宿主从服务方配置及模型目录提取公开字段，校验服务方 ID 唯一、模型归属正确、同一服务方内模型 ID 唯一。适配器冻结模型、模态数组、模型列表及服务方对象后构造 `Settings`。凭据、认证头和原始配置不进入脚本。
-- **对象复用。** `get_models()` 按配置顺序展开集合，结果与 `provider.models` 引用同一组模型实例。不同服务方的同名模型分别保留。空目录返回空列表；单项未命中返回 `null`。
-- **引用归属。** `session.selected_model`、`agent.effective_model`、`step.locked_model` 分别保存会话选择、代理生效、步骤锁定的 `ModelRef`。历史引用保留原始标识，不随设置变化重新绑定。
+- 宿主从服务方配置及模型目录提取公开字段，校验服务方 ID 唯一、模型归属正确、同一服务方内模型 ID 唯一。适配器冻结模型、模态数组、模型列表及服务方对象后构造 `Settings`。凭据、认证头和原始配置不进入脚本。
+- `get_models()` 按配置顺序展开集合，结果与 `provider.models` 引用同一组模型实例。不同服务方的同名模型分别保留。空目录返回空列表；未找到指定模型时返回 `null`。
+- `session.selected_model`、`agent.effective_model`、`step.locked_model` 分别保存会话选择、代理生效、步骤锁定的 `ModelRef`。历史引用保留原始标识，不随设置变化重新绑定。
 
 ### 1.2 按事件授予对象能力
 
-根方法无参数，仅读取事件已绑定的对象。所有入口均为方法声明。事件缺少对应资源时，类型与运行时同时省略该方法。以下声明覆盖文中示例，完整映射由事件注册表生成。
+根方法不接受参数。事件缺少关联资源时，类型声明和运行环境均省略对应方法。完整映射由事件注册表生成。
 
 ```ts
 interface BaseContext<R extends HookRun = HookRun> {

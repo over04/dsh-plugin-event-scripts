@@ -1,7 +1,32 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {host,bindSource} from '../fixtures/workspace.mjs'
+import {host,bindSource,observeThrough} from '../fixtures/workspace.mjs'
 import {message,testAgent} from '../fixtures/agent.mjs'
+
+test('请求按尝试与压缩分别计量；压缩不混入步骤，运行统计与变量按来源归属',async t=>{
+  const h=await host(t),{pre,append,agent}=testAgent(h)
+  await bindSource(h,'usage.requestRecorded','requests',[
+    `ctx.get_run().log.warn(event.kind+':'+event.usage.cached_input_tokens)`,
+    `await ctx.get_vars({namespace:'requests',session:{n:0}}).session.n.increment()`,
+  ])
+  await bindSource(h,'usage.stepRecorded','steps',[`ctx.get_run().log.warn('step:'+event.usage.cached_input_tokens)`])
+  await bindSource(h,'usage.compactionRecorded','compact',[`ctx.get_run().log.warn('compact:'+event.beforeTokens)`])
+  const flush=await observeThrough(h)
+  await pre([message('test')]);append('step/start',{turn:1,step:1})
+  const usage=cacheReadTokens=>({inputTokens:100-cacheReadTokens,outputTokens:1,totalTokens:101,cacheReadTokens,cacheWriteTokens:0})
+  append('assistant/attempt',{turn:1,step:1,stream:[{chunk:{type:'usage',usage:usage(40)}}]})
+  append('assistant/message',{turn:1,step:1,usage:usage(80),message:{id:'a',role:'assistant',content:[]}})
+  append('step/end',{turn:1,step:1});append('turn/end',{turn:1,reason:{kind:'completed'}})
+  append('compaction/start',{turn:null,compactionId:'c'})
+  append('compaction/summary',{turn:null,compactionId:'c',shadowedTokenCount:900,usage:usage(55)})
+  append('compaction/end',{turn:null,compactionId:'c'})
+  const lines=(await flush()).join('|')
+  assert.match(lines,/normal:40.*retry:80.*step:120.*compact:900.*compaction:55/)
+  const inspect=action=>h.op('manage',{data:{action}})
+  const [item]=await inspect('variables');assert.equal(item.owner,agent.id);assert.equal(item.value,3)
+  const metrics=await inspect('metrics');assert.equal(metrics.stats.find(x=>x.last.hook==='requests').calls,3)
+  await h.op('manage',{data:{action:'reset',entries:[item]}});assert.deepEqual(await inspect('variables'),[])
+})
 
 test('用量结算直接通知来源会话，按轮去重；全局脚本通知不冒充宿主诊断', {timeout:15000},async t=>{
   const h=await host(t)

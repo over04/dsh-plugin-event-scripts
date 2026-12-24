@@ -24,7 +24,7 @@ export async function invoke(input:SandboxInput, transport:Transport, load:()=>P
   const {scope,message}=events[s.type]
   const member=freeze({id:event.sessionId})
   const ctx=freeze({
-    get_settings:()=>settings, get_run:()=>run, get_script_workspace:()=>hook.workspace,
+    get_config:()=>s.settings??freeze({}),get_settings:()=>settings, get_run:()=>run, get_script_workspace:()=>hook.workspace,
     get_client:()=>client, get_vars:variables,
     ...(scope==='session' ? {get_session:()=>session} : {}),
     ...(scope==='workspace' ? {get_workspace:()=>target} : {}),

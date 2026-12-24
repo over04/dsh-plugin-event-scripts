@@ -1,3 +1,4 @@
+import { change,manage } from './operations.js'
 import { command, problem, type Workspace, type Hook } from '../shared/protocol.js'
 import type { Store } from './workspace/store.js'
 import type { Runtime } from './runtime/dispatch.js'
@@ -10,6 +11,7 @@ export function route(store: Store, runtime: Runtime) {
   const respond = (data: unknown, status = 200) => Response.json(data, { status, headers: { 'Cache-Control': 'no-store' } })
   return async (request: Request) => {
     if (request.method === 'GET' && request.headers.get('accept')?.includes('text/event-stream')) {
+      if (new URL(request.url).searchParams.get('stream') === 'changes') {await store.ready;return store.updates.open(request.signal)}
       if (new URL(request.url).searchParams.get('stream') === 'debug') return runtime.logs.open(request.signal)
       return runtime.notifications.open(request.signal)
     }
@@ -24,7 +26,7 @@ export function route(store: Store, runtime: Runtime) {
       const c = parsed.data
       await store.ready
       request.signal.throwIfAborted()
-      const before='id' in c ? store.list().find(w=>w.id===c.id) : undefined
+      if(c.op==='manage')return respond(await manage(store,runtime,c.data,request.signal))
       switch (c.op) {
         case 'list': return respond(store.list())
         case 'clearLogs': runtime.logs.clear(); return respond(true)
@@ -45,24 +47,7 @@ export function route(store: Store, runtime: Runtime) {
           if (target) runtime.observe({type:'editor.saved',workspaceId:c.id,path:c.path,revision:saved.revision,previousRevision:c.revision,timestamp:Date.now()},{target})
           return respond(saved)
         }
-        default: {
-          const result=await store.change(c)
-          const target=result.catalog.find(w=>w.id===result.id)
-          if (target) {
-            const base={workspaceId:target.id,timestamp:Date.now(),name:target.name}
-            if (c.op==='create') runtime.observe({...base,type:'workspace.created'},{target})
-            if (c.op==='rename' && before?.name!==target.name) runtime.observe({...base,type:'workspace.renamed',previous:before?.name??''},{target})
-            if (c.op==='workspace' && before && before.enabled!==target.enabled) runtime.observe({...base,type:target.enabled?'workspace.enabled':'workspace.disabled'},{target})
-            const h='hookId' in c ? before?.hooks.find(h=>h.id===c.hookId) : target.hooks.find(h=>h.entry===result.entry)
-            if (h) {
-              const fact={workspaceId:target.id,timestamp:Date.now(),hookId:h.id,eventType:h.event,entry:h.entry}
-              if (c.op==='bind'||c.op==='add') runtime.observe({...fact,type:'hook.bound'},{target})
-              if (c.op==='unlink') unbound(target,h)
-              if (c.op==='enable' && h.enabled!==c.enabled && target.hooks.some(x=>x.id===h.id && x.enabled===c.enabled)) runtime.observe({...fact,type:c.enabled?'hook.manuallyEnabled':'hook.manuallyDisabled'},{target})
-            }
-          }
-          return respond(result)
-        }
+        default:return respond(await change(store,runtime,c))
       }
     } catch (error) { return respond({ error: problem(error) }, 400) }
   }

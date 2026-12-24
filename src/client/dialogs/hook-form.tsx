@@ -1,3 +1,4 @@
+import { recipes } from '../../shared/templates.js'
 import { events, filename, isEntry, problem, tree, type Change, type Hook, type Workspace } from '../../shared/protocol.js'
 import { isEvent } from '../../shared/events.js'
 import { call } from '../platform/host.js'
@@ -32,6 +33,7 @@ export function HookForm({ws, hook, path, busy, change, cancel}: {
   const [name,setName] = React.useState(hook?.name)
   const [event,setEvent] = React.useState<Hook['event']>(hook?.event ?? 'input.enter')
   const [command,setCommand] = React.useState(hook?.commandName ?? '')
+  const [template,setTemplate]=React.useState('')
   const [mode,setMode] = React.useState<Mode>(path ? 'select' : 'create')
   const [stem,setStem] = React.useState<string>()
   const [selected,select] = React.useState(path ?? '')
@@ -59,14 +61,16 @@ export function HookForm({ws, hook, path, busy, change, cancel}: {
   return <form className="es-fields" onSubmit={e => {
     e.preventDefault()
     if (busy || disabled) return
-    const common = {id:ws.id, name:title, event, commandName}
+    const common = {id:ws.id, expected:ws.revision,name:title, event, commandName}
     if (hook) change({op:'edit',...common, hookId:hook.id})
     else if (!creating) change({op:'bind',...common, path:selected})
-    else if (file.success) change({op:'add',...common, filename:file.data})
+    else if (file.success) change({op:'add',...common, filename:file.data,template:template||undefined})
   }}>
     <label>Hook 名称<ui.Input data-modal-autofocus maxLength={80} value={title} placeholder="例如：自动整理输入" onChange={e => setName(e.target.value)}/></label>
+    {!hook&&creating&&<div className="es-event">脚本模板<Picker label="脚本模板" wide value={template||'empty'} options={[{id:'empty',label:'空白脚本'},...Object.entries(recipes).map(([id,t])=>({id,label:t.label}))]}
+      onChoose={id=>{const recipe=recipes[id];setTemplate(recipe?id:'');if(recipe){setEvent(recipe.event);setName(recipe.label);setStem(id)}}}/></div>}
     <div className="es-event">监听事件<Picker label="监听事件" wide filter options={choices} value={event}
-      onChoose={id => { if (isEvent(id)) setEvent(id) }}/></div>
+      onChoose={id => { if (isEvent(id)){setEvent(id);setTemplate('')} }}/></div>
     {event === 'command.invoked' && <label>命令名称（不含 /）
       <ui.Input value={command} placeholder="split-images" maxLength={48} onChange={e=>setCommand(e.target.value)}/>
       {invalidCommand && <span className="es-note">以小写字母开头，仅限小写字母、数字、短横线和下划线。</span>}

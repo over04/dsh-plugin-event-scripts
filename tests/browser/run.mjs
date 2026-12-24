@@ -1,3 +1,4 @@
+import {studioFlow} from './scenarios/studio.mjs'
 import { checkDelivery } from './scenarios/delivery.mjs'
 import { debugFiles } from './scenarios/files.mjs'
 import { hookImages } from './scenarios/capture.mjs'
@@ -9,14 +10,20 @@ import { checkRecovery } from './scenarios/recovery.mjs'
 import { checkMenus } from './scenarios/menus.mjs'
 import { workspace } from './fixtures/page.mjs'
 
-export async function run(page, shot, model) {
+export async function run(page, shot, model,skill) {
   const view = await workspace(page, shot)
+  if(process.argv.includes('--studio')&&!process.argv.includes('--layout'))return studioFlow(view,skill)
   if (process.argv.includes('--debug-files')) return debugFiles(view)
   if (process.argv.includes('--hook-images')) return hookImages(view)
   if (process.argv.includes('--debug-filters')) return debugFilters(view)
   await createScripts(view)
   await checkBindings(view)
   await checkLayout(view)
+  if(process.argv.includes('--layout')){
+    console.log('PASS: workbench and mobile layout')
+    if(process.argv.includes('--studio'))await studioFlow(view,skill)
+    return
+  }
   await checkRecovery(view)
   await checkDelivery(view, model)
   await checkMenus(view)

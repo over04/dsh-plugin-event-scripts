@@ -36,7 +36,7 @@
 | `command.resolved` | 原生仲裁确定命令名称和执行端 | `name, definitionId?, route, acceptsAttachments` |
 | `command.beforeDispatch` | 原生命令执行前，具有原子拦截能力时允许拒绝，不允许改写目标 | `name, rawInput?, attachments, route` |
 | `command.invoked` | 用户主动执行绑定的脚本命令，支持多条消息投递 | `name, rawInput, text, parts, attachments, refs, quotes` |
-| `command.rejected` | 语法、冲突、附件或命令准入失败 | `name, code, reason` |
+| `command.rejected` | 命令语法错误、名称冲突、附件校验失败或执行被拒绝 | `name, code, reason` |
 | `command.popupOpened` | 用户实际打开命令选项面板 | `name, viewId` |
 | `command.actionInvoked` | 用户确认执行客户端动作 | `name, viewId` |
 | `skill.selected` | 斜杠菜单中的技能已选定，尚未执行 | `name, revision` |

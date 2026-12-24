@@ -17,6 +17,15 @@ export class TurnFeed {
   private failed:string[]=[]
   private usage:(Usage|null)[]=[]
   private totals:Usage[]=[]
+  private attempts=0
+  private request(d:Record<string,unknown>,seq?:number){
+    const usage=committedUsage(d), attempt=this.attempts++
+    this.usage.push(usage)
+    if(!usage)return
+    const route=record(record(d.message).source),locked=record(this.locked)
+    this.emit({type:'usage.requestRecorded',requestId:this.agent.id+':'+(seq??[this.turn,this.step,attempt].join(':')),kind:attempt?'retry':'normal',
+      provider:str(route.provider)||str(locked.provider)||null,model:str(route.model)||str(locked.model)||null,usage})
+  }
   private lastSeq=-1
   private locked?:unknown
   private session?:SessionLog
@@ -25,7 +34,7 @@ export class TurnFeed {
     this.emit({type:'turn.started',turn})
   }
   private emit(fact:Fact<ScriptEvent>) {
-    this.runtime.observe({...fact,timestamp:Date.now(),sessionId:this.agent.id},{agent:this.agent,session:this.session,root:this.root,locked:this.locked})
+    this.runtime.observe({...fact,timestamp:Date.now(),sessionId:this.agent.id},{human:true,agent:this.agent,session:this.session,root:this.root,locked:this.locked})
   }
   proposed(step:number, messageIds:string[], locked?:unknown) {
     this.locked=locked
@@ -42,18 +51,18 @@ export class TurnFeed {
     const m=record(d.message), messageId=str(m.id)
     switch (event.type) {
       case 'step/start':
-        this.step=step;this.start=Date.now();this.calls=[];this.failed=[];this.usage=[]
+        this.step=step;this.start=Date.now();this.calls=[];this.failed=[];this.usage=[];this.attempts=0
         this.emit({type:'step.started',...at});break
       case 'user/message':
         if (user) this.emit({type:'message.userCommitted',messageId:user.id,text:textOfRecord(d),
           attachmentIds:user.content.map(b=>str(record(b.attachment).attachmentId)).filter(Boolean)})
         break
       case 'assistant/attempt':
-        this.usage.push(committedUsage(d))
+        this.request(d,event.seq)
         this.emit({type:'assistant.attemptRecorded',...at,seq:event.seq??0});break
       case 'assistant/message': {
         const text=textOfRecord(m)
-        this.usage.push(committedUsage(d))
+        this.request(d,event.seq)
         this.emit({type:'message.assistantCommitted',...at,messageId,text,interrupted:d.interrupted===true})
         if (text) this.emit({type:d.interrupted?'assistant.interrupted':'assistant.textCompleted',...at,messageId,text})
         const calls=Array.isArray(m.content)?m.content.map(record).filter(b=>b.type==='tool-call'):[]

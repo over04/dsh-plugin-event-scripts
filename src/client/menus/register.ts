@@ -25,6 +25,11 @@ export function registerFileMenus(ctx:MenuScope, scope:PanelScope, studio:Studio
       { id:'open-dsh', label:'在 DSH 中打开', icon:{key:`${kind}.folder`}, disabled:!studio.openDirectory||studio.opening, run:()=>studio.openInDSH(id) },
       { id:'manage', label:'编辑工作区', icon:{key:`${kind}.edit`}, run:() => studio.settings(id) },
       { id:'debug', label:'查看工作区日志', icon:{key:`${kind}.debug`}, run:() => studio.showDebug(id) },
+      {id:'verify',label:'检查工作区',run:()=>studio.openTool('检查',id)},
+      {id:'copy-workspace',label:'复制工作区',run:()=>studio.openTool('管理',id,'复制')},
+      {id:'export-workspace',label:'导出工作区',run:()=>studio.openTool('管理',id,'导出')},
+      {id:'history',label:'历史版本',run:()=>studio.openTool('历史',id)},
+      {id:'trash-workspace',label:'删除工作区',danger:true,icon:{key:`${kind}.trash`},run:()=>studio.openTool('管理',id,'删除')},
       { id:'switch', label:ws.enabled ? '关闭工作区' : '开启工作区', disabled:studio.switching.has(id), run:() => studio.toggleWorkspace(id,!ws.enabled) },
     ]
     const project = studio.project

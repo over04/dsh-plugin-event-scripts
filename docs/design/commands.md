@@ -35,7 +35,7 @@ async function propose_goal(event: Incoming, ctx: Context<"input.beforeSubmit">)
   return null
 }
 
-// command.invoked：绑定 /split-images，逐图投递。
+// /split-images 绑定到 command.invoked，逐张发送图片。
 async function split_images(_event: { name: string }, ctx: Context<"command.invoked">) {
   const { submission } = ctx.get_run()
   const { content } = submission
@@ -50,7 +50,7 @@ async function split_images(_event: { name: string }, ctx: Context<"command.invo
 }
 ```
 
-- **路由。** `submission.send("/compact")` 发送字面文字。`session.commands.parse("/目标 edit 第二版")` 解析别名并保留参数前导空白。命令参数不经 shell 解释，不自动展开会话引用。
-- **附件。** `/goal` 创建和编辑允许附件；暂停、恢复、清除及 `/feedback`、`/compact` 不接受附件。`prepare` 校验子命令，宿主提交前再次校验定义版本和原件归属。
-- **确认。** `/model`、权限选择及文件选择由发起客户端交互。技能使用 `submission.request_confirmation(skill.prepare(content))`，仅在用户确认后加载。客户端不可用、定义变更或来源关联失败时停止执行。
-- **自动执行。** 仅具备来源继承、子操作追踪和幂等能力的宿主适配器可签发 `AutomatedCommand`。`prepare` 的结果通过 `instanceof AutomatedCommand` 收窄后方可登记自动执行，宿主再次核对凭据。原生 `commands.execute` 默认关闭自动执行；自定义命令只接受用户直接调用。
+- `submission.send("/compact")` 发送字面文字。`session.commands.parse("/目标 edit 第二版")` 解析别名并保留参数前导空白。命令参数不经 shell 解释，不自动展开会话引用。
+- `/goal` 创建和编辑允许附件；暂停、恢复、清除及 `/feedback`、`/compact` 不接受附件。`prepare` 校验子命令，宿主提交前再次校验定义版本和原件归属。
+- `/model`、权限选择及文件选择由发起客户端交互。技能使用 `submission.request_confirmation(skill.prepare(content))`，仅在用户确认后加载。客户端不可用、定义变更或来源关联失败时停止执行。
+- 仅当宿主适配器能够保留来源、追踪子操作并防止重复执行时，才可签发 `AutomatedCommand`。`prepare` 返回的对象须通过 `instanceof AutomatedCommand` 检查，宿主再次核对凭据后才允许自动执行。原生 `commands.execute` 默认关闭自动执行；自定义命令只接受用户直接调用。

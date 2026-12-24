@@ -1,6 +1,7 @@
 import type {Runtime} from '../runtime/dispatch.js'
 import type {EventOf} from '../../shared/hooks.js'
-import {record} from '../platform/records.js'
+import {record,str,count} from '../platform/records.js'
+import {usageOf} from '../platform/usage.js'
 import { DeferredSubmissions } from '../delivery/deferred.js'
 import {CommandFeed} from './commands.js'
 import { SessionActivity } from './session-activity.js'
@@ -9,9 +10,10 @@ import {plugin,problem} from '../../shared/protocol.js'
 import type { Agent, AgentEvents, Dispose, Message, SignalMap } from '../platform/types.js'
 import { textOf, updateText, userMessage } from './messages.js'
 
-export function listen(ctx:AgentEvents,runtime:Runtime,warn:(error:unknown)=>void) {
+export function listen(ctx:AgentEvents,runtime:Runtime,warn:(error:unknown)=>void,policy:import('../skill/policy.js').ScriptPolicy) {
   let active=true
   const commands=new CommandFeed()
+  const compactions=new WeakMap<object,number>()
   const deferred=new DeferredSubmissions(warn)
   const feeds=new Map<string,TurnFeed>()
   const sessions=new Map<string,SessionActivity>()
@@ -34,7 +36,7 @@ export function listen(ctx:AgentEvents,runtime:Runtime,warn:(error:unknown)=>voi
     runtime.observe({type:'agent.created',...base(agent),agentId:agent.id,source},{agent})
   })
   on('agent/disposed',({agent})=>{
-    release(agent.id);sessions.delete(agent.id);deferred.release(agent);runtime.deliveries.release(agent)
+    policy.release(agent.id);release(agent.id);sessions.delete(agent.id);deferred.release(agent);runtime.deliveries.release(agent)
     runtime.observe({type:'agent.disposed',...base(agent),agentId:agent.id},{agent})
   })
   on('agent/status',({agent,status})=>{
@@ -63,6 +65,7 @@ export function listen(ctx:AgentEvents,runtime:Runtime,warn:(error:unknown)=>voi
   subscriptions.push(ctx.on('agent/pre-step',async (input,next)=>{
     const {agent,turn,step,signal}=input
     const sessionId=agent.id
+    for(const msg of input.messages)if(userMessage(msg))policy.prompt(agent.id,textOf(msg))
     pending.delete(sessionId)
     const fresh=new Set(input.messages.filter(m=>userMessage(m)&&m.content.length).map(m=>m.id))
     const derived=input.messages.some(m=>m.source.kind===plugin)
@@ -83,7 +86,7 @@ export function listen(ctx:AgentEvents,runtime:Runtime,warn:(error:unknown)=>voi
     for (const msg of decision.messages) {
       if (!fresh.has(msg.id)||!userMessage(msg)) {messages.push(msg);continue}
       const event:EventOf<'prompt.beforeSend'>={type:'prompt.beforeSend',sessionId,turn,step,messageId:msg.id,text:textOf(msg),timestamp:Date.now()}
-      const result=await runtime.run(event,signal,{agent,root:msg.id,locked:input.modelSelection,blocks:msg.content,stage:commit=>staged.push(commit)}).catch(e=>{warn(e);return event})
+      const result=await runtime.run(event,signal,{human:true,agent,root:msg.id,locked:input.modelSelection,blocks:msg.content,stage:commit=>staged.push(commit)}).catch(e=>{warn(e);return event})
       if (result===null) {dropped++;continue}
       accepted.add(msg.id)
       messages.push(updateText(msg,result.text))
@@ -98,6 +101,22 @@ export function listen(ctx:AgentEvents,runtime:Runtime,warn:(error:unknown)=>voi
     return {...decision,messages}
   }))
   on('session/event',(session,event)=>{
+    if(event.type.startsWith('compaction/')&&(event.seq===undefined||event.seq>(compactions.get(session)??-1))){
+      if(event.seq!==undefined)compactions.set(session,event.seq)
+      const d=record(event.data),compactionId=str(d.compactionId),sessionId=session.id
+      const fact={sessionId,timestamp:Date.now(),compactionId},source={session,root:compactionId}
+      if(event.type==='compaction/start')runtime.observe({...fact,type:'compaction.started'},source)
+      if(event.type==='compaction/summary'&&d.usage){
+        const usage=usageOf(d.usage),info={requestId:sessionId+':compact:'+compactionId,usage,provider:str(d.provider)||null,model:str(d.model)||null}
+        runtime.observe({...fact,...info,type:'usage.compactionRecorded',beforeTokens:count(d.shadowedTokenCount),afterTokens:usage.output_tokens},source)
+        runtime.observe({...fact,...info,type:'usage.requestRecorded',kind:'compaction'},source)
+      }
+      if(event.type==='compaction/end'){
+        const error=str(d.error)
+        if(!error)runtime.observe({...fact,type:'compaction.completed'},source)
+        else runtime.observe({...fact,type:/abort|cancel|取消|中止/i.test(error)?'compaction.cancelled':'compaction.failed',error},source)
+      }
+    }
     commands.observe(runtime,session.id,event)
     runtime.deliveries.observe(session.id,event)
     const batch=pending.get(session.id)
@@ -116,7 +135,7 @@ export function listen(ctx:AgentEvents,runtime:Runtime,warn:(error:unknown)=>voi
     if (!batch || batch.step!==frame.step || batch.turn!==frame.turn) return
     pending.delete(agent.id)
     for (const msg of batch.messages) runtime.observe({type:'prompt.afterSend',...base(agent),
-      turn:batch.turn,step:batch.step,messageId:msg.id,text:textOf(msg)},{agent,root:msg.id})
+      turn:batch.turn,step:batch.step,messageId:msg.id,text:textOf(msg)},{human:true,agent,root:msg.id})
   })
   return ()=>{
     active=false

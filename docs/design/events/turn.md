@@ -16,7 +16,7 @@
 | `turn.failed` | 本轮以错误结束 | `turn, errorCode, message` |
 | `turn.limitReached` | 最终结束原因为 max-tokens | `turn, stepCount` |
 | `turn.interrupted` | 运行中断被确认，恢复历史时仅重建状态 | `turn, lastStep?` |
-| `step.proposed` | 驱动提交下一步执行提案，等待准入判定 | `turn, step, messageIds` |
+| `step.proposed` | 宿主提交下一步执行计划，等待许可 | `turn, step, messageIds` |
 | `step.started` | 该步获准进入 | `turn, step` |
 | `step.ended` | 当前步骤结束，后续步骤独立记录 | `turn, step, durationMs` |
 | `message.userCommitted` | 用户输入写入会话记录 | `messageId, text, attachmentIds` |
@@ -32,11 +32,11 @@
 | `stream.toolArgsDelta` | 工具参数增量可用，仅公开字节数 | `attemptId, callId, bytes` |
 | `stream.blockClosed` | 一个内容块结束 | `attemptId, index, blockType` |
 | `stream.usage` | 服务方报告用量 | `attemptId, usage` |
-| `stream.finish` | 模型返回流结束原因，持久化状态另行记录 | `attemptId, reason` |
+| `stream.finish` | 模型报告输出流结束的原因，保存状态另行记录 | `attemptId, reason` |
 | `stream.committed` | 本次流已记为消息或尝试 | `attemptId, eventType, seq` |
 | `stream.abandoned` | 流未能写入会话 | `attemptId` |
 | `inbox.inserted` | 一条消息进入排队或插话队列 | `messageId, queue, position` |
-| `inbox.claimed` | 驱动领取待处理消息 | `messageId, turn` |
+| `inbox.claimed` | 宿主取出待处理消息 | `messageId, turn` |
 | `inbox.discarded` | 待处理消息被移除，正常出队除外 | `messageId, queue` |
 | `inbox.reordered` | 同一队列调整顺序 | `queue, orderedIds` |
 | `inbox.cleared` | 用户清空非空队列 | `queue, removedIds` |
@@ -54,4 +54,4 @@
 | `agent.disposed` | Agent 实例释放，仅保留最终只读快照 | `agentId` |
 | `agent.statusChanged` | 空闲与运行状态切换 | `agentId, previous, status` |
 | `agent.turnStopping` | 准备结束一轮，仍可能收到插话 | `turn` |
-| `agent.error` | 驱动抛出运行错误 | `turn, step, errorCode, message` |
+| `agent.error` | 宿主执行期间发生异常 | `turn, step, errorCode, message` |

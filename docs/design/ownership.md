@@ -1,7 +1,7 @@
 [设计目录](../../EVENT-CTX-PLAN.md)
 
 <a id="ownership"></a>
-# 7. 对象职责与复用
+# 7. 对象职责与共享
 
 ```ts
 type Period = Readonly<{ from_ms: number; to_ms: number }>
@@ -52,12 +52,12 @@ interface MediaFactory {
 
 ### 事件域与对象归属
 
-下表定义各事件域的对象归属。注册表按事件全名声明实际提供的对象和权限。缺少归属信息时只传递事件事实；移除、关闭、断线事件使用最后的授权快照，禁止回退到其他活动对象。
+注册表按事件全名声明可用对象和权限。缺少归属信息时只传递事件事实；移除、关闭、断线事件使用最后的授权快照，禁止回退到其他活动对象。
 
 | 事件前缀 | 对象路径 | 行为与约束 |
 | --- | --- | --- |
 | `input`、`draft`、`attachment`、`ref`、`quote` | `client.draft.content`、`client.draft.selection` | `Content.parts` 保存有序原件。`get_images()`、`get_files()`、`get_references()`、`get_quotes()` 按类型筛选。只有投递事件提供 `run.submission`。 |
-| `command`、`skill` | `session.commands`、`session.skills` | 目录持有定义。`prepare()` 创建调用计划；脚本命令的 `command.invoked` 可登记投递，原生命令的 `beforeDispatch` 只允许准入判定。 |
+| `command`、`skill` | `session.commands`、`session.skills` | 目录持有定义。`prepare()` 创建调用计划；脚本命令的 `command.invoked` 可登记投递，原生命令的 `beforeDispatch` 仅允许判断该命令能否执行。 |
 | `session`、`conversation` | `session`、`session.project` | 会话拥有历史与工作目录。视图切换绑定目标会话；分叉保留父会话标识。关闭视图不改变代理生命周期。 |
 | `turn`、`step`、`prompt` | `session.turn`、`turn.step` | `turn.steps` 保存本轮步骤。生成前通过 `run.submission` 访问待处理消息；生成后读取 `session.message`。 |
 | `request`、`stream` | `step.attempts`、`attempt.stream` | 每次重试建立独立 `Attempt`。`stream` 持有序号、文本块、耗时与结束原因，按尝试标识收集增量。 |

@@ -3,7 +3,7 @@
 <a id="edits"></a>
 # 6. 草稿、状态与缓存
 
-`Draft` 是窗口内某一版本的只读快照。只有 `EditableDraft` 才能创建 `DraftEdit`。编辑副本保存基准版本，属性赋值只修改副本；`save()` 是唯一远程提交点。
+`Draft` 是窗口内某一版本的只读快照。只有 `EditableDraft` 才能创建 `DraftEdit`。编辑副本保存基准版本，属性赋值只修改副本；只有 `save()` 可以提交远程修改。
 
 ```ts
 interface Draft {
@@ -32,9 +32,9 @@ async function format_selection(_event: { revision: Id<"draft_revision"> }, ctx:
 
 `replace` 以基准快照的区间表示插入、删除和替换。重叠区间、切开引用或未授权删除原件均被拒绝。`save` 同时核对窗口、会话、草稿 ID 和版本，一次原子提交全部修改，返回新快照。并发冲突返回 `STALE_REVISION`，确认丢失返回 `OUTCOME_UNKNOWN`。编辑对象提交一次即关闭。
 
-### 相同存储行为，不同所有者
+### 存储权限与作用域
 
-`session.state` 仅限本会话，`project.state` 限所属 DSH 项目，`run.hook.state` 由同一脚本绑定跨项目、跨会话共享。各对象分别拥有 `cache`。存储按配置档、脚本工作区、绑定、资源类型、资源 ID 及存储类型隔离，缺失键不向上查找。
+`session.state` 仅限本会话，`project.state` 限所属 DSH 项目，`run.hook.state` 由同一脚本绑定跨项目、跨会话共享。各对象分别拥有 `cache`。存储按配置、脚本工作区、绑定、资源类型、资源 ID 及存储类型隔离，缺失键不向上查找。
 
 ```ts
 type Json = null | boolean | number | string | readonly Json[] | { readonly [key: string]: Json }

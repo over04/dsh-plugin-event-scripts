@@ -1,0 +1,22 @@
+.es-type-hint{padding:8px 10px;max-width:min(480px,80vw);white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.6 var(--es-mono)}
+.es-tools { display:grid; grid-template-columns:min(200px,24%) minmax(0,1fr); flex:1; min-height:0; background:var(--es-bg); overflow:hidden }
+.es-tools aside,.es-tools article { overflow:auto; display:flex; flex-direction:column; align-items:stretch; gap:12px; padding:20px; min-width:0; overflow-wrap:anywhere }
+.es-tools aside { padding:14px 10px; border-inline-end:1px solid var(--es-line); gap:5px }
+.es-tools article { width:min(100%,940px); margin-inline:auto; padding:24px clamp(14px,4cqw,48px) 60px }
+.es-tools :is(article,aside)>* { flex:none }
+.es-tools h3,.es-tools h4,.es-tools p { margin:0 } .es-tools h3 {font-size:17px} .es-tools h4{font-size:14px}
+.es-tools p,.es-tools small { color:var(--es-muted) } .es-tools [role=alert],.es-tools .danger {color:var(--dsw-alias-state-error-primary)}
+.es-tools button,.es-tools :is(input,textarea,select),.es-conflict button,.es-projects .es-workspace-filter button { font:inherit; border:1px solid var(--es-line); border-radius:8px; background:var(--es-bg); color:inherit; padding:6px 10px; max-width:100%; min-width:0 }
+.es-tools button,.es-tools summary,.es-conflict button { cursor:pointer } .es-tools button:disabled{opacity:.5;cursor:default}
+.es-tools aside button { text-align:start; border:none; padding:9px 14px } .es-tools button:hover,.es-tools button[aria-pressed=true]{background:var(--es-tint);color:var(--es-accent)}
+.es-tools button.primary {background:var(--es-accent);color:var(--dsw-alias-label-primary-foreground)} .es-tools button.danger{color:var(--dsw-alias-state-error-primary)}
+.es-tools-row,.es-badges,.es-tools label,.es-conflict {display:flex; align-items:center; flex-wrap:wrap; gap:8px}
+.es-tools label {justify-content:space-between} .es-tools label :is(input:not([type=checkbox]),select){width:min(60%,360px)} .es-tools input[type=checkbox]{appearance:auto}
+.es-card { display:grid; gap:10px; padding:15px; border:1px solid var(--es-line);border-radius:12px;grid-template-columns:minmax(0,1fr) }
+.es-card>button{justify-self:start}.es-tools .es-badges span{border-radius:6px;padding:4px 9px;background:var(--es-tint)}
+.es-tools pre,.es-tools textarea,.es-conflict pre {font:12px/1.65 var(--es-mono);white-space:pre-wrap;overflow:auto;max-height:360px;overflow-wrap:anywhere;background:var(--es-tint);padding:12px;border-radius:8px;margin:0}
+.es-conflict{padding:8px;max-height:45%;overflow:auto}.es-conflict pre{width:100%}
+.es-nav {overflow-x:auto;scrollbar-width:none} .es-nav button {white-space:nowrap;flex:none}
+.es-ws-name{display:flex;flex-direction:column;align-items:start}.es-ws-name>*{max-width:100%;overflow:hidden;text-overflow:ellipsis;line-height:1.4}.es-review{background:none;border:0;color:var(--es-accent);cursor:pointer;font-size:11px;padding:0}
+.es-workspace-filter{margin:0 9px 6px}.es-workspace-filter button{width:100%;color:var(--es-muted);font-size:12px}.es-project small{font-size:10px;color:var(--es-muted)}
+@container studio (max-width:760px){.es-nav{gap:12px;padding-inline:10px}.es-nav button{font-size:13px}.es-tools{display:flex;flex-direction:column}.es-tools aside{flex:none;flex-direction:row;overflow-x:auto;padding:8px;border-bottom:1px solid var(--es-line)}.es-tools aside>*{white-space:nowrap;flex:none}.es-tools aside select{max-width:145px}.es-tools article{padding:16px}.es-tools input,.es-tools textarea{font-size:16px}}

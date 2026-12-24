@@ -1,6 +1,8 @@
 export interface SessionLog {
+  header?:{agentPreset?:string;delegationDepth?:number}
   id:string; seq?:number
   requestContext?():unknown
+  readEvents?(from?:number,to?:number):Promise<readonly LogEvent[]>
   snapshotEvents?(from?:number,to?:number):readonly LogEvent[]
 }
 export interface LogEvent {type:string; seq?:number; data:unknown}

@@ -1,85 +1,186 @@
-# 事件脚本插件开发文档
+# 事件脚本插件开发说明
 
-本文是本插件行为、实现约束和专项验证方法的唯一维护入口。行为变化时直接修订对应章节，不追加日期、提交号或开发日志。使用说明面向用户；兼容性表只列 DSH 版本、验证环境、范围和结果。
+本文统一规定插件行为、实现要求和验证方法。行为变更时直接修订对应章节，不追加日期、提交号或开发日志。使用方法见[项目首页](../README.md)。[兼容性报告](../docs/compatibility.md)仅记录 DSH 版本、验证环境、范围和结果。
 
-## Hook 执行契约
+| 修改范围 | 对应章节 |
+| --- | --- |
+| 执行顺序与异常处理 | [Hook 执行规则](#hook-执行规则) · [故障隔离](#故障隔离) |
+| 技能文档、工具权限与验收 | [技能与验收](#技能与验收) |
+| 宿主事件、消息投递与运行环境 | [DSH 接入](#dsh-接入) · [上下文与变量](#上下文与变量) |
+| 工作区管理、文件操作与日志 | [工作台与文件](#工作台与文件) · [通知与调试](#通知与调试) |
+| 验证与提交 | [专项验证](#专项验证) · [开发流程](workflow.md) |
 
-### 顺序与数据传递
+## Hook 执行规则
 
-[Runtime.run](../src/host/runtime/dispatch.ts) 等待 `Store.ready`，按脚本工作区顺序、再按各自的 Hook 列表顺序串行调用。只运行工作区与 Hook 均已开启、事件类型匹配的项。工作区总开关不改动各 Hook 的开关。
+### 调用顺序
 
-每次调用把上一项校验通过的事件传给下一项。执行环境为每次调用独立启动的受限 Node.js 子进程，宿主只采纳该事件允许修改的字段。会话、消息、附件及时间以宿主事实为准。
+[Runtime.run](../src/host/runtime/dispatch.ts) 等待 `Store.ready` 完成，按工作区顺序和各工作区内的 Hook 顺序串行执行。工作区和 Hook 均须启用，事件类型和生效范围须匹配。工作区总开关不改变各 Hook 的勾选状态。
 
-| 事件 | 生效的返回内容 | 主动拦截 |
+每次调用使用独立的受限 Node.js 子进程。宿主只接受事件允许修改的字段，保留原始会话、消息、附件和时间信息。
+
+| 事件 | 有效结果 | 拦截规则 |
 | --- | --- | --- |
-| `input.enter` | 校验完整输入事件，只采用 `text` 和 `mode`（`queue` 或 `steer`） | `return null` 停止本次回车提交及后续 Hook |
-| `input.beforeSubmit` | 在回车或按钮提交时采纳 `text` 和 `mode`，保留提交标识 | `return null` 拦截，替换投递另需一次性确认 |
-| `prompt.beforeSend` | 校验事件类型和文本，只采用 `text`，保留附件 | `return null` 结束该条消息的 Hook 链并移除该消息，后续消息照常处理 |
-| `command.invoked` | 依绑定注册原生命令，使用原始参数与已准入附件 | `null` 完成；`{kind:'error', text}` 终止，不执行暂存发送 |
-| 其余事件 | 只读，忽略返回值；按来源形成有序观察队列 | 观察者不参与拦截 |
+| `input.enter` | 校验完整输入事件，仅采用 `text` 与 `mode`（`queue` 或 `steer`） | `null` 停止回车提交和后续 Hook |
+| `input.beforeSubmit` | 回车和按钮提交均采用 `text` 与 `mode`，保留提交标识 | `null` 拦截提交，替换投递另需一次性确认 |
+| `prompt.beforeSend` | 校验类型和文本，仅采用 `text`，保留附件 | `null` 移除当前消息，后续消息照常处理 |
+| `command.invoked` | 使用原始参数和已通过校验的附件 | `null` 表示完成，`{kind:'error', text}` 取消暂存的发送操作 |
+| 其他事件 | 按来源顺序处理，忽略返回值 | 只读事件不能拦截 |
 
 ### 故障隔离
 
-**处理函数失败时，只丢弃它对本次事件的修改。后续 Hook 继续接收上一次有效的输入。** 例如 A → B → C：A 成功改写，B 修改后失败，C 收到 A 的结果；若第一个 Hook 失败，下一个收到原始输入。处理函数失败不得用 `return null` 代替。处理函数已经返回 `null` 后，替换投递失败仍然保留拦截决定。
+处理函数失败时，宿主放弃本次修改，后续 Hook 接收最近一次通过校验的输入。首个 Hook 失败时保留原始输入。异常不得转换为 `null`。处理函数已返回 `null` 时，替换投递失败仍保留拦截决定。
 
-| 情况 | 开关与诊断 | 当前调用链 |
+| 故障或操作 | 处理方式 | 后续执行 |
 | --- | --- | --- |
-| 入口或依赖缺失、编译失败、默认导出不是函数、参数签名不符 | 整个工作区保持关闭，保留各 Hook 开关，记录出错入口 | 不参与调度 |
-| 模块加载或顶层初始化失败、Node 子进程异常退出、单次执行超过 15 秒、可改写事件返回值无效（含 `undefined`） | 仅停用故障 Hook，记录运行错误并提示错误 | 跳过该项，继续 |
-| 处理函数内部抛错，或其返回的 Promise 被拒绝 | 记录运行错误和宿主日志，保持启用 | 跳过该项，继续 |
-| 替换消息校验、媒体准入或暂存失败 | 记录错误，向来源会话提示具体原因，保持启用 | 结束原链；输入框保留草稿，命令返回失败 |
-| 主动调用 `ctx.get_run().log.error(text)` 或 `ctx.get_client().notify(text, {level:'error'})` | 分别写日志或显示通知，保持启用 | 处理函数继续执行 |
-| DSH 取消请求或插件卸载 | 终止当前任务，不因取消而停用 Hook | 结束本次执行，不再启动后续项 |
+| 入口或依赖缺失、编译失败、默认导出或参数签名错误 | 工作区保持关闭，记录故障入口 | 不参与调度 |
+| 模块加载或初始化失败、子进程异常退出、执行超过 15 秒、返回值无效 | 停用故障 Hook，记录并显示错误 | 继续执行其他 Hook |
+| 处理函数抛出异常或返回的 Promise 被拒绝 | 记录运行错误与宿主日志。默认保持启用，达到设置的连续失败次数后停用 | 继续执行其他 Hook |
+| 替换消息、媒体校验或暂存失败 | 向来源会话提示原因，保留草稿或返回命令错误 | 结束本次处理 |
+| 脚本调用 `log.error()` 或 `notify()` 发送错误信息 | 写入日志或显示通知，保持启用 | 处理函数继续执行 |
+| 请求取消或插件卸载 | 终止任务，不因取消而停用 Hook | 不再启动后续 Hook |
 
-异常按**发生位置**分类。[SDK](../src/sandbox/sdk.ts) 只将 `await handler(event, ctx)` 抛出的异常回传为 `kind: exception`，宿主将其识别为 `HandlerException`。同一个 `TypeError` 出现在模块顶层属于加载失败，出现在处理函数内属于内部异常。加载、消息解析与返回值校验必须留在这个捕获范围之外。
+[脚本执行环境](../src/sandbox/sdk.ts) 仅捕获 `await handler(event, ctx)` 内的异常，并以 `exception` 类型返回。宿主将其识别为 `HandlerException`。模块加载、消息解析和返回值校验必须在该捕获范围之外。
 
-### 校验、停用与恢复
+### 创建与启用
 
-1. **创建**：脚本工作区是默认关闭的 [Node.js npm 项目](../src/host/workspace/template.ts)。插件启动时在数据目录的 `node_modules/dsh-event-scripts` [按需更新共享 SDK](../src/host/workspace/sdk.ts)，Node.js 和 VS Code 从 `workspaces/<id>` 向上解析。项目内的 `sdk/` 只生成 `bindings.d.ts`，按包名导入类型，记录本项目的入口与事件。`npm run check` 校验类型和绑定，`npm run build` 输出 `dist/`，`npm test` 运行项目自带测试，新建工作区不预置示例用例。
-2. **手动开启**：[Preflight](../src/host/workspace/preflight.ts) 先建立递归文件通知，再让 [编译 Worker](../src/host/isolation/compiler.ts) 检查启用入口、可达模块、默认导出和 SDK 参数类型。esbuild 将各入口的本地代码和 npm 依赖打包成独立 ESM，单入口上限 8 MiB。整个项目 60 秒超时，编译失败或期间发生编辑都不激活。插件不调用项目脚本或加载其构建配置。
-3. **生效**：受控构建产物在编辑目录外保存。重启仅恢复已开启项目最后一次确认的构建，不重新编译离线编辑。[Store.prepare](../src/host/workspace/store.ts) 只查当前活动构建，不轮询、遍历文件树或逐调用检查依赖时间。
-4. **首次变化**：原生 `fs.watch` 的项目级通知撤销该次构建、关闭监听、取消在途进程、注销命令并持久化关闭状态。监听失败同样关闭。工作台内文件操作也直接执行停用。Hook 开关保留，重启或运行测试不自动打开关闭中的工作区。每个观察事件、确认票据和等待空闲的续发都绑定到触发时的构建。即使随后重新开启，旧任务仍失效。
-5. **运行错误**：单次运行故障只停用对应 Hook 并记录 `runtime` 诊断。编译诊断标记为 `compile`，不绑定会话。重新勾选未包含在当前产物中的入口后，需要开启工作区总开关重新构建。
+新建的[脚本工作区](../src/host/workspace/template.ts)是默认关闭的 Node.js 项目。启动时，插件在数据目录的 `node_modules/dsh-event-scripts` 中[更新共享 SDK](../src/host/workspace/sdk.ts)。Node.js 和 VS Code 从 `workspaces/<id>` 向上查找该包。项目内的 `sdk/bindings.d.ts` 记录入口与事件。项目命令见[本地命令行](../skills/event-scripts/references/user/cli.md)。
+
+[启用前检查](../src/host/workspace/preflight.ts)先监听项目目录及其子目录，再由[编译线程](../src/host/isolation/compiler.ts)检查已勾选的入口、依赖、默认导出与 SDK 参数类型。esbuild 将每个入口和依赖打包为独立的 ESM，单个入口上限为 8 MiB。项目编译时限为 60 秒。编译失败或编译期间文件发生变更时，工作区保持关闭。宿主不执行项目脚本或加载项目构建配置。
+
+已确认的构建保存在编辑目录之外。宿主重启时仅恢复已开启工作区的上次确认版本，不编译离线修改。[Store.prepare](../src/host/workspace/store.ts) 只读取当前运行版本，不遍历目录或逐次检查依赖的修改时间。
+
+### 文件变更与停用
+
+`fs.watch` 首次报告变更或监听失败时，宿主撤销当前构建、停止监听、取消正在执行的任务、注销命令并保存关闭状态。工作台内的文件修改也会停用工作区。重启或测试均不会自动开启已关闭的工作区。
+
+观察事件、一次性确认凭据和等待会话空闲的消息均关联触发时的构建。重新开启后，旧任务仍然失效。重新勾选未包含在当前构建中的入口时，须再次开启工作区以重新编译。
+
+## 技能与验收
+
+### 技能文档
+
+[构建脚本](../scripts/build.ts) 仅将[技能入口](../skills/event-scripts/SKILL.md)的元数据和正文嵌入宿主。[插件入口](../src/index.ts) 通过可选的 `skills` 服务注册技能，`resourceBase` 指向包内技能目录。卸载插件时 DSH 注销技能。
+
+| 位置 | 维护内容 |
+| --- | --- |
+| `SKILL.md` | 目标、必须遵守的权限边界、验收条件、任务导航 |
+| `references/scripts/` | 工作区与绑定、文件操作、事件、SDK、业务示例 |
+| `references/testing/` | 声明式用例、验收与故障处理 |
+| `references/user/` | 工作台、调试和用户手动运行的 CLI |
+
+新增指南须在技能入口对应分组中添加 Markdown 相对链接。每项规则在所属专题中完整说明，其他章节通过链接引用。
+
+### 工具权限与配置写入
+
+[脚本模式](../src/host/skill/policy.ts) 使用可选的 `tools` 服务注册脚本工具和权限检查。用户输入 `/event-scripts`、加载技能或使用脚本工具时启用。用户单独发送 `/event-scripts 退出` 或 Agent 释放时解除。
+
+普通文件读取仅允许访问本技能的 `SKILL.md` 和 `references/` 内的 Markdown 文件。其余操作限于脚本工具、用户询问和进度记录。禁止任意代码执行、终端访问、内部接口探测及插件管理。删除与修复须经用户确认，工作区只能由用户开启。
+
+`event_scripts` 和本地 CLI 共用[脚本操作](../src/host/skill/actions.ts)。CLI 通过[私有请求目录](../src/host/skill/inbox.ts)传递有大小和时间限制的 JSON 请求，不连接 HTTP 服务。宿主未就绪、无法确定目标实例或请求超时，CLI 均不直接写入索引。
+
+工作台和技能共用[宿主管理操作](../src/host/operations.ts)。`Store` 按顺序写入配置。独占写锁和版本比较防止旧数据覆盖新配置。索引中存在无效记录时，宿主先保存完整备份，再隔离无效项。
+
+### 验收与版本
+
+[验收程序](../src/host/workspace/verify.ts) 与手动开启工作区使用同一个编译器。模拟执行仅在隔离子进程中进行，通知、日志、变量和投递结果存入模拟环境。检查阶段和通过条件见[验收条件与运行状态](../skills/event-scripts/references/testing/verify.md)。
+
+版本计算包括 SDK、可编辑文件内容、绑定、勾选状态、规则与配置。已确认的构建必须包含 SDK 标识和版本号。界面分别显示源码版本、验收版本和运行版本。
 
 ## DSH 接入
 
-- **使用技能**：[构建脚本](../scripts/build.ts) 只把 [技能入口](../skills/event-scripts/SKILL.md) 嵌入 Host。[插件入口](../src/index.ts) 通过可选的 `skills` 服务注册，以包内技能目录为 `resourceBase`，按需读取参考文档、[本地脚本](../skills/event-scripts/scripts/event-scripts.mjs)和模板。卸载时由 DSH 注销。离线建项时，索引在插件重新加载时生效。
-- **输入**：[客户端适配](../src/client/platform/host.ts) 在原生输入仲裁和引用序列化后包裹 `conversation.sendSession`。读取 `sendingAttempt.submission.source`，回车触发 `input.enter`，点击触发 `input.sendClicked`，两者进入 `input.beforeSubmit`。未知来源放行。卸载只恢复仍由插件占用的方法。
-- **发送前**：[发送阶段](../src/host/bridge/agent.ts) 使用 `agent/pre-step` 的原生 waterfall，保留后续决策，只处理实际取出的用户消息。整个首步被拦截时，rc.4 会停止驱动；[暂存投递](../src/host/delivery/deferred.ts)按会话串行等待 `whenIdle()`，前一条启动新驱动后再次等待。首步清空后，队列中剩余用户或脚本消息时通过 `wakeDriver` 唤醒，不重复提交。
-- **发送后**：将 `session/event` 的 `user/message` 与 `agent/assistant-stream` 的首个 `start` 按会话、轮次、步骤和消息 ID 对应。同一条消息不因重试或工具续步重复通知。升级 DSH 时复核这些内部接入点。
-- **观察事件**：[会话状态](../src/host/bridge/session-activity.ts)跨轮次跟踪用户驱动的 `running`、`idle` 与最近已知容量。混合批次逐条识别来源，只有真实用户消息触发消息观察。纯派生批次不创建观察链。
-- **模型**：[模型目录](../src/host/platform/models.ts)按服务方及模型标识查询容量，未知为 `null`，目录变动后重新查询。[历史步骤](../src/host/platform/history.ts)按实际请求路由更新锁定模型，不改写先前步骤。
-- **构建与加载**：[构建脚本](../scripts/build.ts) 输出 Host、编译 Worker、Node 子进程入口三个 ESM 和 Web IIFE。React 与 UI 组件由 DSH 模块加载器提供，CodeMirror、协议校验和路径助手随构建打包。
-- **脚本环境**：[沙箱入口](../src/sandbox/sdk.ts) 装配事件专属函数与领域对象。[执行器](../src/host/isolation/process.ts) 要求 `sandbox.confine` 生成只读命令，叠加 Node 权限模型，不继承宿主凭据或预加载选项。独立 [子进程](../src/host/isolation/runner.ts) 通过标准流传输有界 JSON 消息，脚本通过[消息执行器](../src/host/runtime/execute.ts)读写受限资源。构建时将[领域声明](../src/shared/hooks.d.ts)同时提供给共享包和编译 Worker。Worker 使用内置声明校验签名，运行时仍由沙箱提供 `Content`，不执行磁盘上的模拟工具。
-- **服务与项目**：[宿主平台层](../src/host/platform/catalogs.ts)读取命令描述和项目成员。项目按成员关系匹配，项目关闭事件只提供摘要。旧 `state` 和 `cache` 按执行绑定、资源归属分区，保留其原有读写边界。
-- **投递**：[组装层](../src/host/delivery/materialize.ts)校验消息、原件和媒体；仅在返回 `null` 时接收发送意图。单次最多 8 条，文本合计 64 KiB。客户端草稿有上传回执时，原件交给 `prompt.beforeSend` 处理。
-- **续发**：[队列](../src/host/delivery/queue.ts)为每条消息分配标识和独立来源。`after_success` 要求同一条消息已领取、写入、收到未中断回答且轮次正常结束，等驱动空闲再续发。派生输入和历史记录不重入用户处理链。去重保留最近一小时内的 8192 条记录，达到上限时淘汰最早记录。
-- **事件映射**：[事件目录](../src/shared/events.ts)的 scope、depth、action、message 分别决定资源归属、调用层级、事件操作和触发消息。构建将字面量策略写入[独立声明](../scripts/build/declarations.ts)，与沙箱、宿主授权及编辑器共享。新增事件同时维护[载荷与注释](../src/shared/contract/events.d.ts)。宿主桥接按来源分为代理、命令、项目和轮次；[命令注册](../src/host/workspace/registrations.ts)失败时停用对应绑定、保存原因并通知工作台，解决冲突后可手动重启该绑定。
+### 输入与消息投递
+
+[客户端适配器](../src/client/platform/host.ts) 在 DSH 完成输入判定和引用序列化后处理 `conversation.sendSession`。`sendingAttempt.submission.source` 区分回车和按钮提交，未知来源按原流程发送。卸载时仅恢复仍由本插件替换的方法。
+
+[发送前处理](../src/host/bridge/agent.ts) 通过 `agent/pre-step` 保留后续处理器的决定，只处理本次取出的用户消息。DSH rc.4 在首步消息全部被拦截时暂停执行。此时若队列仍有用户或脚本消息，宿主通过 `wakeDriver` 恢复执行，避免重复提交。
+
+宿主按会话、轮次、步骤和消息 ID，将 `session/event` 中的 `user/message` 与 `agent/assistant-stream` 的首次 `start` 对应。模型重试或工具调用后的后续步骤不重复触发通知。升级 DSH 时须复核这些接口。
+
+[消息校验](../src/host/delivery/materialize.ts)仅在处理函数返回 `null` 后接收暂存的发送请求。草稿包含上传凭据时，原始附件由 `prompt.beforeSend` 处理。附件类型、消息数量和文本大小限制见[消息投递与附件](../skills/event-scripts/references/scripts/delivery.md)。
+
+[投递队列](../src/host/delivery/queue.ts)为每条消息分配独立标识和来源。`after_success` 要求同一条消息已被取出并写入会话、已收到完整回答且轮次正常结束。[后续投递](../src/host/delivery/deferred.ts)按会话顺序等待 `whenIdle()`，每次发送前重新确认会话空闲。脚本生成的消息和历史消息不再触发用户输入处理。宿主保留最近一小时内至多 8192 条记录，用于识别重复提交。
+
+### 事件处理顺序
+
+[会话状态](../src/host/bridge/session-activity.ts)跨轮次记录用户请求的 `running`、`idle` 状态及最近一次已知的上下文容量。混合批次逐条判定消息来源，仅用户消息触发相应的观察事件。
+
+[事件目录](../src/shared/events.ts)中的 `scope`、`depth`、`action` 和 `message` 分别规定资源归属、调用层级、允许的操作和关联消息。构建时生成[独立类型声明](../scripts/build/declarations.ts)，供沙箱、宿主和编辑器共同使用。新增事件时须同步更新[事件字段与注释](../src/shared/contract/events.d.ts)。
+
+宿主按代理、命令、项目和轮次分别接收事件。[命令注册](../src/host/workspace/registrations.ts)失败时，宿主停用对应绑定、保存原因并通知工作台。解决冲突后可手动重新启用。
+
+`usage.requestRecorded` 取自包含用量的模型请求记录或压缩摘要。同一步骤内的后续请求标记为 `retry`。宿主独立处理 `compaction/start`、`compaction/summary` 和 `compaction/end`，包括轮次之外的压缩。`end` 记录取消或中止时触发 `compaction.cancelled`，其他错误触发 `compaction.failed`。压缩用量不计入步骤汇总。
+
+同一会话的观察事件依次执行，最多同时处理 4 个任务。待处理任务达到 104 项后，剩余 24 个位置仅接收轮次、用量和压缩事件。历史缓存只读取新增的已提交记录，不写入单个事件临时构造的数据。
+
+### 构建与隔离
+
+构建结果包括宿主、编译线程和 Node.js 子进程的三个 ESM 入口，以及 Web 客户端的立即执行函数。DSH 模块加载器提供 React 和界面组件。CodeMirror、协议校验和路径处理代码随插件打包。
+
+[沙箱入口](../src/sandbox/sdk.ts)按事件类型提供方法和资源。[进程执行器](../src/host/isolation/process.ts)使用 `sandbox.confine` 限制文件访问，并启用 Node.js 权限控制。子进程不继承宿主凭据或预加载选项。
+
+[子进程](../src/host/isolation/runner.ts)通过标准输入输出传输有大小限制的 JSON 消息。[消息处理器](../src/host/runtime/execute.ts)负责受限资源的读写。共享 SDK 与编译线程使用同一份[类型声明](../src/shared/hooks.d.ts)。运行时由沙箱提供 `Content`，不加载磁盘上的模拟工具。
 
 ## 上下文与变量
 
-- [ContextMap](../src/shared/contract/context.d.ts) 只组合实际绑定的资源。会话事件按层级提供当前轮次、步骤和尝试，与嵌套对象引用一致；会话以 `kind` 区分是否有项目。成员增删只提供会话标识，项目关闭只提供摘要。执行工作区与事件目标各有入口。只读事件只限制修改载荷和投递，不限制通知与共享变量。
-- [用量](../src/host/platform/usage.ts) 按普通输入、缓存读、缓存写互斥统计。缺缓存写但有准确总量及输出时用差值确定分母；缺缓存读、计数矛盾、分母为零均不提供比率。跨尝试/步骤按总量加权，不把不完整分桶当零。
-- [变量](../src/shared/contract/variables.d.ts) 键由宿主按配置、作用域、归属 ID、命名空间及变量名分区，不含绑定 ID。`session` 取事件会话、`workspace` 取执行工作区、`global` 不附加资源 ID。未写入时返回声明默认值。单值最多 64 KiB，与旧状态共用 8 MiB、8192 项限制。
-- [宿主存储](../src/host/runtime/storage.ts) 在同一串行队列里校验、比较和更新，写临时文件后原子改名。模拟与宿主使用[同一组操作](../src/shared/variables.ts)。DSH rc.4 没有删除通知，挂载持久化服务时仅对明确返回 `SessionPersistenceNotFoundError` 的会话回收未变更的变量；释放 Agent、未知错误均保留。
+### 资源访问
 
-## 通知与调试
+[ContextMap](../src/shared/contract/context.d.ts) 仅提供事件关联的资源。会话事件中的轮次、步骤和尝试与嵌套对象引用一致。会话的 `kind` 区分独立会话和项目会话。只读事件禁止改写事件内容和投递消息，允许通知和共享变量操作。
 
-[宿主路由](../src/host/api.ts) 仅供所有者访问。POST 管理脚本工作区；两个 GET 事件流分别传递通知和调试日志。日志、通知消息不是处理函数的最终结果。
+[宿主服务](../src/host/platform/catalogs.ts)读取命令描述并根据成员关系确定所属项目。成员增删事件仅提供关联会话标识。项目关闭事件仅提供项目摘要。
 
-- [通知](../src/host/diagnostics/notifications.ts)：会话脚本通知绑定来源会话，项目和脚本工作区类事件由宿主标记 `script:true` 发送全局提示，不触发停用刷新。[客户端](../src/client/platform/notices.tsx) 在 `shell.overlay` 展示。全局错误可暂存至界面连接；没有客户端时不补发脚本通知。
-- [调试流](../src/host/diagnostics/logs.ts)：`?stream=debug` 先发快照，再分批推送增量。内存保留最近 500 条，每条最多 4096 个字符。暂停只断开当前订阅，恢复时重取快照。清空作用于全部工作区。
-- [调试筛选](../src/client/debug/filters.tsx)：脚本工作区限定 Hook，DSH 工作区限定会话。按 ID 匹配，标题取 `sessions.list` 快照的 `byId`，归属取 `workspaces.list` 快照中各项的 `sessionIds`。只订阅目录，不打开会话，不用路径前缀推断归属。保留历史记录中已移除的绑定和会话 ID。
-- [调试界面](../src/client/debug/panel.tsx)：五个下拉支持搜索和分批显示，可叠加级别及多个关键词。列表每行 30 像素，详情在右侧独立展示，窄屏切换到详情。筛选只影响显示，不改变执行范围。
+`ctx.get_run().hook.workspace` 指向脚本所在工作区。`ctx.get_workspace()` 指向工作区、绑定或编辑事件涉及的目标工作区。宿主仅允许当前调用读取这两个工作区的目录。
+
+### 配置与用量
+
+编译器只读取入口导出的静态 `config` 字面量。字段类型和取值范围校验通过后，处理函数通过 `ctx.get_config()` 读取确认值。调用前应用范围筛选，默认不限制范围。
+
+[模型目录](../src/host/platform/models.ts)按服务方和模型标识查询容量，未知值为 `null`。目录变更后重新查询。[历史记录](../src/host/platform/history.ts)按实际请求更新当前步骤使用的模型，不修改此前的步骤。
+
+[用量统计](../src/host/platform/usage.ts)分别计算普通输入、缓存读取与缓存写入，三者互不重叠。缺少缓存写入量时，仅在总量和输出量准确的情况下用两者之差计算分母。缓存读取量缺失、计数矛盾或分母为零时不提供命中率。多个步骤或请求的命中率按输入总量加权。
+
+### 状态存储
+
+[共享变量](../src/shared/contract/variables.d.ts)的存储键由配置、作用域、所属资源 ID、命名空间及变量名组成，不含绑定 ID。`session` 使用事件所属会话 ID，`workspace` 使用脚本所在工作区 ID，`global` 不附加资源 ID。未写入的变量返回声明的默认值。单值上限为 64 KiB，共享变量与绑定状态合计不超过 8 MiB 和 8192 项。`state` 与 `cache` 按执行绑定和所属资源隔离。
+
+[宿主存储](../src/host/runtime/storage.ts)在同一队列中依次校验、比较和更新数据，先写入临时文件，再通过原子重命名替换原文件。重置变量时须核对版本。模拟环境和宿主使用[相同的变量操作](../src/shared/variables.ts)。
+
+DSH rc.4 不提供会话删除通知。持久化服务就绪后，仅当查询明确返回 `SessionPersistenceNotFoundError` 时，才清理该会话中查询期间未变更的变量。释放 Agent 或查询出现其他错误时保留数据。
 
 ## 工作台与文件
 
-- **项目存储**：`dshPath('data', plugin)` 解析数据目录，项目索引 `projects.json` 和 `builds/` 位于可编辑项目树外，不接收旧格式。新建入口放在 `src/hooks`；已有入口仅接受项目内常规 `.ts`、`.mts` 文件，排除声明文件。文本文件上限为 1 MiB。
-- **文件与绑定**：[文件操作](../src/host/workspace/file-actions.ts) 校验工作区相对路径。工作区内移动入口或上级目录同步更新绑定，删除后按实际移除的绑定逐项发布 `hook.unbound`，索引写入失败则回滚移动且不发布。复制不复制绑定；移除绑定保留文件。已绑定入口不能直接跨工作区剪切。脚本剪贴板随 Studio 存活，不覆盖系统文本剪贴板。
-- **事件目录权限**：`ctx.get_run().hook.workspace` 表示脚本所在工作区；`ctx.get_workspace()` 表示工作区、绑定或编辑事件的目标。宿主只为本次调用授权这两个工作区的目录读取，旧持久状态仍归属执行绑定，共享变量按上面的作用域分区。
-- **在 DSH 中打开**：客户端使用 `workspaces.create({path})` 和 `uiWorkspace.openWorkspace(workspaceId)`。使用原生工作区、原生工具和会话沙箱，不注册 Agent 工具、写权限扩展或提示词。
-- **宿主菜单**：[应用按钮](../src/client/platform/native.tsx) 复用 `sidebar.right.tab.files.actions` 和 `sidebar.right.tab.document.actions` 的 `open-in-app` 组件。[文件菜单](../src/client/menus/register.ts) 使用 `contextMenus` 和 `contextMenu.button`，导出使用 `fileActions`。预览和引用委托 `open-in-app.file`、`reference.file`，使用打开菜单时的会话。
-- **界面**：[客户端入口](../src/client/index.ts) 注册 `sidebar.panellist` 和 `main`。[桌面布局](../src/client/styles/index.ts) 使用 `data-window-drag`、`data-window-drag-exclude` 和 `--dsh-frame-top-clearance` 保留标题与安全区拖动。禁用动效的样式限于插件界面及其弹层。
+### 存储与归档
+
+`dshPath('data', plugin)` 确定数据目录。工作区索引 `projects.json` 和构建目录 `builds/` 位于可编辑目录之外，仅接受当前格式。新建入口位于 `src/hooks`，已有入口须为工作区内的 `.ts` 或 `.mts` 普通文件，声明文件除外。文本文件上限为 1 MiB。
+
+[文件操作](../src/host/workspace/file-actions.ts)校验工作区相对路径。移动入口或上级目录时同步更新绑定。删除文件后，每个实际移除的绑定触发一次 `hook.unbound`。索引写入失败时恢复原路径，不发布事件。脚本剪贴板与工作台实例同时销毁，不修改系统文本剪贴板。
+
+保存文件或变更配置时保留最近 20 份快照。恢复时同时还原源码和绑定，保留工作区 ID，工作区保持关闭。
+
+[归档操作](../src/host/workspace/archive.ts)在移动目录前停用当前构建。目录移动失败时撤销本次变更。删除工作区保留原生会话和跨工作区共享的状态。回收站默认不自动清理。设置期限后，宿主在启动和访问回收站时清理过期项目。
+
+复制或导入工作区时，宿主重新分配 ID、重命名冲突的命令并关闭工作区。导入只接受与当前 SDK 一致的脚本包，排除运行变量、缓存和依赖目录，不执行安装脚本。
+
+### 刷新与界面
+
+工作台首次打开、重连、重新获得焦点和手动刷新时，客户端重新读取目录与当前文件。变更通知不包含文件内容。最后一个订阅者离开时，宿主停止目录监听。编辑器按版本更新未修改的文件，并保留未保存的草稿。TypeScript 语言服务在只读编译线程中运行。
+
+用户选择 **在 DSH 中打开** 时，客户端通过 `workspaces.create({path})` 和 `uiWorkspace.openWorkspace(workspaceId)` 打开原生工作区，沿用会话沙箱。
+
+[应用按钮](../src/client/platform/native.tsx)使用 `sidebar.right.tab.files.actions` 和 `sidebar.right.tab.document.actions` 中的 `open-in-app` 组件。[文件菜单](../src/client/menus/register.ts)使用 `contextMenus` 和 `contextMenu.button`，导出使用 `fileActions`。预览和引用分别使用 `open-in-app.file` 和 `reference.file`，操作对象为打开菜单时的会话。
+
+[客户端入口](../src/client/index.ts)注册 `sidebar.panellist` 和 `main`。[桌面布局](../src/client/styles/index.ts)使用 `data-window-drag`、`data-window-drag-exclude` 和 `--dsh-frame-top-clearance` 保留窗口拖动区域。禁用动画的样式仅作用于插件界面和弹窗。
+
+## 通知与调试
+
+[宿主接口](../src/host/api.ts)仅供所有者访问。POST 请求用于管理脚本工作区。三个 GET 事件流分别传递通知、调试日志和工作区变更信号。日志和通知不改变处理函数的返回值。
+
+[会话通知](../src/host/diagnostics/notifications.ts)发往来源会话。项目和脚本工作区事件的全局通知带有 `script` 标记，不触发停用刷新。[客户端](../src/client/platform/notices.tsx)在 `shell.overlay` 显示通知。客户端未连接时，宿主暂存全局错误，不补发脚本通知。
+
+[调试日志](../src/host/diagnostics/logs.ts)先发送完整记录，再分批推送新增内容。暂停只断开当前订阅，恢复时重新获取记录。日志容量、保存期限和清空范围见[调试日志与执行记录](../skills/event-scripts/references/user/debug.md)。
+
+[筛选器](../src/client/debug/filters.tsx)按 ID 匹配记录。会话标题取自 `sessions.list` 的 `byId`，所属工作区依据 `workspaces.list` 中的 `sessionIds` 确定。查询仅订阅目录，不打开会话或根据路径前缀推断归属。历史日志保留已移除的绑定和会话 ID。
+
+[调试界面](../src/client/debug/panel.tsx)支持五项可搜索的筛选条件、级别及多个关键词。候选项分批显示。列表行高为 30 像素，桌面布局在右侧显示详情，窄屏布局切换到详情页。执行记录最多保留 500 条，各 Hook 的第 95 百分位耗时取自最近 100 次调用。
 
 ## 专项验证
 
@@ -87,15 +188,18 @@
 
 | 范围 | 命令 |
 | --- | --- |
+| 技能文档与内部链接 | `node scripts/check.ts`；入口和工具改动需先构建，再用 `node --test --test-name-pattern="脚本任务拒绝" tests/host/workspace/studio.test.mjs` 验证受限读取 |
+| 技能刷新、绑定一致性、验收、回收站及权限检查 | `node --test tests/host/workspace/studio.test.mjs` |
+| 工作台布局与技能操作 | `npm run test:browser -- --layout --studio` |
 | 脚本工程、调用故障、停用与恢复 | `node --test tests/host/runtime/*.test.mjs` |
-| 顺序投递、拦截和媒体准入 | `node --test tests/host/delivery/*.test.mjs` |
+| 顺序投递、拦截和媒体校验 | `node --test tests/host/delivery/*.test.mjs` |
 | 事件来源和模型归属 | `node --test tests/host/events/*.test.mjs` |
 | 文件、绑定和命令注册 | `node --test tests/host/workspace/*.test.mjs` |
 | 文件菜单、实时日志和源码定位 | `npm run test:browser -- --debug-files` |
 | DSH 工作区、会话联动与窄屏详情 | `npm run test:browser -- --debug-filters` |
-| 只更新绑定与启停实拍 | `DSH_CAPTURE=1 npm run test:browser -- --hook-images` |
+| 绑定与运行状态截图 | `DSH_CAPTURE=1 npm run test:browser -- --hook-images` |
 | 完整检查 | `npm run check`（类型、构建、宿主测试、模板与链接） |
 
-[浏览器脚本](../scripts/browser.mjs) 使用临时 HOME、共享测试台缓存的 CLI 和[本地模型](../tests/browser/fixtures/model.mjs)。`DSH_WEB_CLI` 指定 CLI，`DSH_BROWSER` 指定浏览器通道。`--debug-filters` 搭配 `DSH_CAPTURE=1` 生成工作台与调试实拍。验证实际安装包时，用 `npm pack --silent` 生成包并通过 `DSH_TEST_PACKAGE` 指定路径。发布需单独批准。
+[浏览器脚本](../scripts/browser.mjs) 使用临时 HOME、共享测试台缓存的 CLI 和[本地模型](../tests/browser/fixtures/model.mjs)。`DSH_WEB_CLI` 指定 CLI，`DSH_BROWSER` 指定浏览器通道。`--debug-filters` 搭配 `DSH_CAPTURE=1` 保存工作台与调试界面截图。验证实际安装包时，用 `npm pack --silent` 生成包并通过 `DSH_TEST_PACKAGE` 指定路径。发布需单独批准。
 
 若 `dsh-plugin-tools` 0.1.0 为 `pnpm remove` 传入 pnpm 10.30.3 不接受的 `--ignore-scripts`，仅在该次兼容检查的临时 PATH 适配器中将 remove 的参数改为 `--config.ignore-scripts=true`，保留原退出码。独立浏览器流程用 `npm_config_ignore_scripts=true`。
