@@ -1,5 +1,6 @@
 import type { Attachment, Attempt, CommandCall, Message, Step, Turn } from '../../shared/hooks.js'
 import type { SandboxInput } from '../../shared/wire.js'
+import { events } from '../../shared/events.js'
 import type { StorageOwner } from '../../shared/contract/storage.js'
 import { collection, freeze } from './values.js'
 import { Content } from './content.js'
@@ -26,7 +27,9 @@ export function sessionOf({snapshot:s,event}:SandboxInput, owner:(scope:'session
   const {history}=s
   const turns:Turn[]=[]
   const messages:Message[]=[]
-  const session={project,commands,cwd:s.cwd?workingDirectory(s.cwd):null,id:String(event.sessionId),selected_model:s.model,usage:history.usage,context:freeze({limit_tokens:history.limit}),...owner('session'),
+  const membership=project ? {kind:'project' as const,project} : {kind:'standalone' as const}
+  let currentTurn:Turn|undefined, currentStep:Step|undefined, currentAttempt:Attempt|undefined, currentMessage:Message|undefined
+  const session={...membership,commands,cwd:s.cwd?workingDirectory(s.cwd):null,id:String(event.sessionId),selected_model:s.model,usage:history.usage,context:freeze({limit_tokens:history.limit}),...owner('session'),
     turns:collection(turns,t=>t.number),messages:collection(messages,m=>m.id)}
   for (const t of history.turns) {
     const steps:Step[]=[]
@@ -37,15 +40,23 @@ export function sessionOf({snapshot:s,event}:SandboxInput, owner:(scope:'session
       for (const a of item.attempts) attempts.push(freeze({...a,step}))
       if (event.turn===t.number && event.step===item.number) {
         const attempt=attempts.find(a=>a.id===event.attemptId)
+        currentStep=step; currentAttempt=attempt
         if (attempt) Object.assign(step,{attempt})
         Object.assign(turn,{step})
       }
       steps.push(freeze(step))
     }
     turns.push(freeze(turn))
-    if (event.turn===t.number) Object.assign(session,{turn})
+    if (event.turn===t.number) {currentTurn=turn; Object.assign(session,{turn})}
   }
-  for (const m of history.messages) {
+  const related=events[s.type].message && typeof event.messageId==='string' ? event.messageId : undefined
+  // A draft can be the current message without being a committed history row.
+  const rows=[...history.messages]
+  if (related!==undefined && !rows.some(m=>m.id===related)) {
+    const user=s.type.startsWith('prompt.') || s.type==='message.userCommitted'
+    rows.push({id:related,role:user?'user':'assistant',seq:0,text:String(event.text??'')})
+  }
+  for (const [index,m] of rows.entries()) {
     const message:Message=freeze({...m,session,content:new Content(m.text),
       quote({start,end}={start:0,end:m.text.length}){
         const splits=(i:number)=>/[\uD800-\uDBFF]/.test(m.text.charAt(i-1))&&/[\uDC00-\uDFFF]/.test(m.text.charAt(i))
@@ -53,8 +64,8 @@ export function sessionOf({snapshot:s,event}:SandboxInput, owner:(scope:'session
         return freeze({kind:'quote' as const,message_id:m.id,text:m.text.slice(start,end)})
       },
     })
-    messages.push(message)
-    if (s.type==='prompt.afterSend' && event.messageId===m.id) Object.assign(session,{message})
+    if (index<history.messages.length) messages.push(message)
+    if (related===m.id) {currentMessage=message; Object.assign(session,{message})}
   }
-  return { session, project, summary }
+  return { session, project, summary, currentTurn, currentStep, currentAttempt, currentMessage }
 }

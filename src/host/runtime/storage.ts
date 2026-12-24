@@ -3,7 +3,8 @@ import {lstat, readFile, rename, writeFile} from 'node:fs/promises'
 import {join} from 'node:path'
 import {dshPath} from '@deepseek-ai/dsh-home-paths'
 import {z} from 'zod'
-import { workspaceEvent } from '../../shared/events.js'
+import { hasSessionId, workspaceEvent } from '../../shared/events.js'
+import { evaluateVariable, variableKey, variableOps, scopes } from '../../shared/variables.js'
 import {plugin} from '../../shared/protocol.js'
 import type {Store} from '../workspace/store.js'
 import type {Snapshot} from '../../shared/wire.js'
@@ -12,6 +13,8 @@ const selector=z.object({owner:z.enum(['hook','session','project']),kind:z.enum(
 const file=z.object({id:z.uuid()})
 const condition=z.strictObject({if_version:z.uuid().nullable()})
 const rpc=z.discriminatedUnion('op',[
+  z.strictObject({op:z.literal('variable'),scope:z.enum(scopes),namespace:z.string().min(1).max(128),
+    key:z.string().min(1).max(256),initial:z.json(),action:z.enum(variableOps),args:z.array(z.json()).max(2)}),
   file.extend({op:z.literal('list')}),file.extend({op:z.literal('read'),path:z.string().max(800)}),
   selector.extend({op:z.enum(['has','get'])}),
   selector.extend({op:z.literal('set'),value:z.json(),options:z.union([condition,z.strictObject({ttl_ms:z.int().positive().max(86400000)})]).optional()}),
@@ -23,6 +26,7 @@ type Item=z.infer<typeof entry> & {expires?:number}
 /** One writer per plugin. Paths, owner and permission come from the live binding, not the script. */
 export class Storage {
   private readonly path=join(dshPath('data',plugin),'state.json')
+  private readonly profile=process.env.DSH_PROFILE || 'default'
   private cache=new Map<string,Item>()
   private states?:Map<string,Item>
   private tail:Promise<unknown>=Promise.resolve()
@@ -38,6 +42,49 @@ export class Storage {
       return this.states=new Map<string,Item>()
     }
   }
+  private serial<T>(operation:()=>Promise<T>) {
+    const result=this.tail.then(operation)
+    this.tail=result.catch(()=>{})
+    return result
+  }
+
+  private async commit(next:Map<string,Item>,cache:boolean,signal:AbortSignal) {
+    const json=JSON.stringify([...next])
+    if (Buffer.byteLength(json)>8388608 || next.size>8192) throw Error('STORAGE_FULL')
+    signal.throwIfAborted()
+    if (cache) {this.cache=next;return}
+    const temp=this.path+'.'+randomUUID()
+    await writeFile(temp,json,{flag:'wx',mode:0o600})
+    await rename(temp,this.path)
+    this.states=next
+  }
+
+  /** DSH rc.4 has no delete event. Reconcile saved session keys when persistence mounts.
+   * Ignore transient errors; do not block script writes while asking the backend. */
+  async reconcile(stat:(id:string)=>Promise<unknown>,signal:AbortSignal) {
+    const snapshot=await this.serial(()=>this.load())
+    const sessions=new Map<string,string[]>()
+    for (const id of snapshot.keys()) {
+      const parts:unknown=JSON.parse(id)
+      if (!Array.isArray(parts) || parts[0]!=='variable' || parts[1]!==this.profile || parts[2]!=='session') continue
+      const keys=sessions.get(parts[3])??[]
+      keys.push(id);sessions.set(parts[3],keys)
+    }
+    const missing:string[]=[]
+    for (const [sid,keys] of sessions) {
+      if (signal.aborted) return
+      try {await stat(sid)} catch (error) {
+        if (error instanceof Error && error.name==='SessionPersistenceNotFoundError') missing.push(...keys)
+      }
+    }
+    if (!missing.length || signal.aborted) return
+    await this.serial(async()=>{
+      const records=await this.load(), next=new Map(records)
+      for (const id of missing) if (records.get(id)===snapshot.get(id)) next.delete(id)
+      if (next.size!==records.size) await this.commit(next,false,signal)
+    })
+  }
+
   async call(store:Store,s:Snapshot,sessionId:string|undefined,body:string,signal:AbortSignal) {
     const action=rpc.parse(JSON.parse(body))
     signal.throwIfAborted()
@@ -47,8 +94,23 @@ export class Storage {
       if (action.id!==s.workspace.id && action.id!==target) throw Error('WORKSPACE_DENIED')
       return action.op==='list' ? store.tree(action.id) : (await store.read(action.id,action.path)).text
     }
-    const operation=async()=>{
+    return this.serial(async()=>{
       signal.throwIfAborted()
+      if (action.op==='variable') {
+        const id=variableKey(action,this.profile,s.workspace.id,hasSessionId(s.type)?sessionId:undefined)
+        const records=await this.load(), old=records.get(id)
+        const change=evaluateVariable(action,old?.value)
+        if (change.write!==undefined || (change.remove && old)) {
+          const next=new Map(records)
+          if (change.remove) next.delete(id)
+          else if (change.write!==undefined) {
+            if (Buffer.byteLength(JSON.stringify(change.write))>65536) throw Error('VARIABLE_TOO_LARGE')
+            next.set(id,{key:action.key,value:change.write,version:randomUUID()})
+          }
+          await this.commit(next,false,signal)
+        }
+        return change.result
+      }
       if (action.owner==='session'&&!sessionId) throw Error('SESSION_UNAVAILABLE')
       if (action.owner==='project'&&!s.project) throw Error('PROJECT_UNAVAILABLE')
       const resource=action.owner==='project'?s.project?.id:action.owner==='session'?sessionId:null
@@ -69,20 +131,8 @@ export class Storage {
       const next=new Map(records)
       const value=action.op==='set'?{key:action.key,value:action.value,version:randomUUID(),...(ttl?{expires:now+ttl}:{})}:null
       if (value) next.set(id,value); else next.delete(id)
-      const json=JSON.stringify([...next])
-      if (Buffer.byteLength(json)>8388608 || next.size>8192) throw Error('STORAGE_FULL')
-      signal.throwIfAborted()
-      if (cache) this.cache=next
-      else {
-        const temp=this.path+'.'+randomUUID()
-        await writeFile(temp,json,{flag:'wx',mode:0o600})
-        await rename(temp,this.path)
-        this.states=next
-      }
+      await this.commit(next,cache,signal)
       return value??true
-    }
-    const result=this.tail.then(operation)
-    this.tail=result.catch(()=>{})
-    return result
+    })
   }
 }

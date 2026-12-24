@@ -1,4 +1,6 @@
-import type { Cache, Entry, Json, Store, StoreView } from '../shared/hooks.js'
+import { bindVariables } from './variables.js'
+import { hasSessionId } from '../shared/events.js'
+import type { VariableSchema, Cache, Entry, Json, Store, StoreView } from '../shared/hooks.js'
 import type { Snapshot, WorkspaceData } from '../shared/wire.js'
 import { collection, freeze, readonly } from './domain/values.js'
 
@@ -45,5 +47,6 @@ export function resources(s:Snapshot,transport:Transport) {
   const client=freeze({notify(text:string,{level='info',hold_ms}:{level?:string;hold_ms?:number}={}){
     transport.post(JSON.stringify({kind:'notify',text:String(text).trim().slice(0,500),level,holdMs:hold_ms}))
   }})
-  return {owner,hook,target,client,log}
+  const variables=(schema:VariableSchema)=>bindVariables(schema,hasSessionId(s.type),request)
+  return {owner,hook,target,client,log,variables}
 }

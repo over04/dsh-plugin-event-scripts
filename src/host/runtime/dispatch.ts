@@ -31,6 +31,9 @@ export class Runtime {
   dispose() {
     this.lifetime.abort();this.deliveries.dispose();this.store.dispose();this.notifications.dispose();this.logs.dispose()
   }
+  reconcileSessions(stat:(id:string)=>Promise<unknown>) {
+    return this.executor.storage.reconcile(stat,this.lifetime.signal)
+  }
   invalidateModels() {this.providers=undefined}
   agent(id:string) {return this.services.agents?.get(id)}
   has(type:EventName) {return this.store.has(type)}

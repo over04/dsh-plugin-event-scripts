@@ -36,8 +36,8 @@ export class Notifications {
     }
   }
 
-  send(sessionId:string | null, {level,text,holdMs}:Notice) {
-    const frame = encoder.encode(`data: ${JSON.stringify({sessionId,level,text,holdMs})}\n\n`)
+  send(sessionId:string | null, {level,text,holdMs}:Notice, script=false) {
+    const frame = encoder.encode(`data: ${JSON.stringify({sessionId,level,text,holdMs,...(script?{script:true}:{})})}\n\n`)
     for (const client of this.clients.keys()) if ((client.desiredSize ?? 0) > 0) client.enqueue(frame)
   }
 

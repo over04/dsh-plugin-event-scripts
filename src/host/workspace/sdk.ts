@@ -14,7 +14,9 @@ const sdkFiles = {
   'index.js':__TEST_SDK__,
   'testing.d.ts': [
     "import type { EventName, EventOf, Handler } from './index.js'",
-    'export function simulate<K extends EventName>(handler:Handler<K>,event:EventOf<K>):',
+    '/** 显式传入同一个 variables Map 可模拟跨调用持久变量；默认每次独立。 */',
+    'export function simulate<K extends EventName>(handler:Handler<K>,event:EventOf<K>,',
+    '  options?:{variables?:Map<string,unknown>; workspaceId?:string}):',
     '  Promise<{ value:Awaited<ReturnType<Handler<K>>>; plan:unknown; effects:unknown[] }>', '',
   ].join('\n'),
 }

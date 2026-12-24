@@ -8,8 +8,8 @@ export const endpoint = '/api/' + plugin
 export const notice = z.object({ level:z.enum(['info','success','warning','error']), text:z.string().min(1).max(500),
   holdMs:z.number().min(500).max(10000).optional() })
 export type Notice = z.infer<typeof notice>
-// Only the host can send a global (session-independent) compilation notice.
-export const delivery = notice.extend({ sessionId:z.string().nullable() })
+// Script toasts never signal a workspace lifecycle change.
+export const delivery = notice.extend({ sessionId:z.string().nullable(),script:z.literal(true).optional() })
 const id = z.uuid()
 const name = z.string().trim().min(1, '名称不能为空').max(80, '名称最多 80 个字符').regex(/^[^\x00-\x1f]+$/, '名称中不能包含控制字符')
 const event = z.enum(eventNames)

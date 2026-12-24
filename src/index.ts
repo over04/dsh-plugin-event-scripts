@@ -24,6 +24,7 @@ interface Context extends AgentEvents {
   logger: Logger
   effect(install: () => () => unknown, label: string): void
   inject(keys: ['skills'], ready: (ctx: { skills: { register(definition: typeof skill): () => void } }) => void): void
+  inject(keys:['sessionPersistence'],ready:(ctx:{sessionPersistence:{stat(id:string):Promise<unknown>}})=>void):void
   inject(keys:['commands'],ready:(ctx:Context & {commands:CommandService})=>void):void
   inject(keys:['workspaceRegistry'],ready:(ctx:Context & {workspaceRegistry:NonNullable<Services['workspaceRegistry']>})=>void):void
   inject(keys: ['connection'], ready: (ctx: Context & { connection: { fetch: {
@@ -54,6 +55,9 @@ export function apply(ctx: Context) {
     return () => { release(); runtime.dispose() }
   }, `${name}: prompt lifecycle`)
   ctx.inject(['skills'], scope => { scope.skills.register(skill) })
+  ctx.inject(['sessionPersistence'],scope=>{
+    void store.ready.then(()=>runtime.reconcileSessions(id=>scope.sessionPersistence.stat(id))).catch(warn)
+  })
   ctx.inject(['commands'],scope=>{
     scope.effect(()=>registerCommands(scope.commands,store,runtime,warn),`${name}: commands`)
   })

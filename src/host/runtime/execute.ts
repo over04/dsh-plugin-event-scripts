@@ -1,4 +1,5 @@
 import {z} from 'zod'
+import { events } from '../../shared/events.js'
 import {runProcess, type ProcessSandbox} from '../isolation/process.js'
 import type { ScriptEvent } from '../../shared/hooks.js'
 import { logLevel, notice, problem, type Hook, type Workspace } from '../../shared/protocol.js'
@@ -21,7 +22,7 @@ type Result=Extract<z.infer<typeof message>,{kind:'result'}>
 export type Logger=Record<'info'|'warn'|'error',(text:string)=>void>
 
 export class Executor {
-  private readonly storage=new Storage()
+  readonly storage=new Storage()
   constructor(private store:Store,private logger:Logger,private notifications:Notifications,private logs:DebugLogs,private services:{sandbox?:ProcessSandbox}) {}
   execute(ws:Workspace,hook:Hook,event:ScriptEvent,snapshot:Snapshot,code:string,signal:AbortSignal):Promise<Result> {
     const sid='sessionId' in event ? event.sessionId : undefined
@@ -36,7 +37,8 @@ export class Executor {
         const respond=(value:unknown)=>reply({seq:msg.seq,body:JSON.stringify(value)})
         void this.storage.call(this.store,snapshot,sid,msg.body,active).then(result=>respond({result}),error=>respond({error:problem(error)}))
       } else if (msg.kind==='notify') {
-        if (sid && event.type.startsWith('input.')) this.notifications.send(sid,msg)
+        if (events[event.type].scope!=='session') this.notifications.send(null,msg,true)
+        else if (sid) this.notifications.send(sid,msg)
       } else {
         this.logs.append(ws,hook,'script',msg.level,msg.text,sid)
         this.logger[msg.level](`${ws.name} / ${hook.name}: ${msg.text}`)

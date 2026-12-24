@@ -113,10 +113,55 @@ npm test
 | :--- | :--- |
 | 本次执行 | `ctx.get_run().log.info(text)` 记录日志。`ctx.get_run().hook.workspace` 指向执行脚本的工作区。 |
 | 模型设置 | `ctx.get_settings().providers` 保存服务方，各自持有 `models`。`get_models()` 汇总列表，`get_model(ref)` 按服务方和模型标识共同查找。`context_limit` 是该模型的上下文上限，未知时为 `null`。 |
-| 会话 | `ctx.get_session().messages`、`turns` 和 `commands` 分别提供消息、轮次与命令目录。`session.project` 指向所属项目。 |
+| 会话 | `ctx.get_session().messages`、`turns` 和 `commands` 分别提供消息、轮次与命令目录。`session.kind === 'project'` 时 `session.project` 指向所属项目，独立会话为 `standalone`。 |
 | 用量 | `session.usage` 为会话汇总；轮次、步骤和尝试各自拥有 `usage`。未上报的数值为 `null`。 |
 | 项目与工作区事件 | `ctx.get_project()` 获取事件所属项目，`ctx.get_workspace()` 获取发生变动的脚本工作区，可通过 `root.list()` 和 `root.get_file(path)` 读取目标目录和文件。 |
-| 输入通知 | `ctx.get_client().notify(text, {level: 'info'})` 向触发输入的会话发送通知。 |
+| 当前资源 | 事件关联轮次、步骤、单次尝试或消息时，分别提供 `get_turn()`、`get_step()`、`get_attempt()`、`get_message()`。未关联的方法不会出现在该类型中。 |
+| 执行与目标 | `get_script_workspace()` 获取运行脚本的工作区。项目成员事件的 `get_session_ref()` 只提供关联会话 ID。 |
+| 投递 | 允许投递的事件可用 `get_submission()` 和 `get_media()`；与 `get_run()` 上的同名资源共享对象。 |
+| 通知 | `ctx.get_client().notify(text, {level: 'info'})` 即时通知来源会话；项目、工作区、绑定和编辑事件向在线界面发全局通知。 |
+
+### 用量结算时直接通知
+
+将以下入口绑定到 `usage.stepRecorded`。会话前三轮跳过，从第四轮起低于 90% 立即通知；每轮只提醒一次。无需等到下一次输入。
+
+```ts
+import type { Handler, VariableSchema } from 'dsh-event-scripts'
+
+const variables = {
+  namespace: 'cache-monitor',
+  session: { lastWarnedTurn: 0 },
+  global: { threshold: 0.9, totalWarnings: 0 },
+} satisfies VariableSchema
+
+const handler: Handler<'usage.stepRecorded'> = async (event, ctx) => {
+  const {session,global}=ctx.get_vars(variables)
+  const cache=event.usage.cache
+  if (event.turn<=3 || cache.kind!=='known') return
+  if (cache.rate>=await global.threshold.get()) return
+  if (!await session.lastWarnedTurn.set_if_greater(event.turn)) return
+  ctx.get_client().notify(`第 ${event.turn} 轮缓存命中率 ${(cache.rate*100).toFixed(1)}%`, {level:'warning'})
+  await global.totalWarnings.increment()
+}
+
+export default handler
+```
+
+### 共享变量
+
+把声明导出到工作区的公共模块，多个 Hook 导入同一份声明并调用 `ctx.get_vars(variables)`。用 `satisfies VariableSchema` 保留键名；初始值支持数字、字符串、布尔值和这些值组成的数组（空数组标注为 `[] as string[]` 等）。
+
+| 作用域 | 同一 `namespace` 和变量名的共享范围 |
+| --- | --- |
+| `session` | 来源会话内，跨 Hook 与脚本工作区；项目成员变化事件也可访问关联会话变量。 |
+| `workspace` | 执行脚本所在工作区内的所有 Hook 和会话。 |
+| `global` | 当前 DSH 配置下全部脚本工作区、会话与 Hook。 |
+
+三个作用域都持久化。普通 `let` 只在本次执行中有效。跨工作区共享时请使用有业务含义的独立命名空间。旧 `state`、`cache` 仍按绑定隔离。
+
+变量支持 `get()`、`set(value)`、`exists()`、`reset()` 和 `compare_and_set(old, next)`。未保存时读取声明的默认值；`reset()` 删除已保存值。数字支持 `increment()`、`decrement()`、`set_if_greater(n)`，布尔值支持 `toggle()`，数组支持 `push(value)`、`clear()`。更新、比较与计数由宿主原子执行；不要用先读再写代替原子累加。
+
+`simulate(handler, event, {variables, workspaceId})` 可用同一个 `new Map()` 模拟多次调用的变量共享，不传时相互隔离。
 
 ### 用两条消息替换一次提交
 
