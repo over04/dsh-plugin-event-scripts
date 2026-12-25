@@ -32,7 +32,9 @@ export class EventScope {
     const session=source.session??agent?.session
     const project=source.project??(sid?projects(services.workspaceRegistry).find(p=>p.members.includes(sid)):undefined)
     const dirs=services.workingDirectory
-    const cwd=session&&dirs&&!dirs.host(session)?dirs.get(session):undefined
+    // 0.2.2-rc.5 只有本地目录，后续版本先后使用 environment 和 host 标识远程目录。
+    const remote=session && (dirs?.host?.(session) ?? dirs?.environment?.(session))
+    const cwd=session&&!remote?dirs?.get(session):undefined
     const commands=commandCatalog(agent,services.commands)
     const model=selection(agent?.model?.current())
     const root=source.root??randomUUID()

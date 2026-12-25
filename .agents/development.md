@@ -92,7 +92,7 @@
 
 [客户端适配器](../src/client/platform/host.ts) 在 DSH 完成输入判定和引用序列化后处理 `conversation.sendSession`。`sendingAttempt.submission.source` 区分回车和按钮提交，未知来源按原流程发送。卸载时仅恢复仍由本插件替换的方法。
 
-[发送前处理](../src/host/bridge/agent.ts) 通过 `agent/pre-step` 保留后续处理器的决定，只处理本次取出的用户消息。DSH rc.4 在首步消息全部被拦截时暂停执行。此时若队列仍有用户或脚本消息，宿主通过 `wakeDriver` 恢复执行，避免重复提交。
+[发送前处理](../src/host/bridge/agent.ts) 通过 `agent/pre-step` 保留后续处理器的决定，只处理本次取出的用户消息。首步消息全部被拦截后，DSH 可能暂停执行。此时若队列仍有用户或脚本消息，宿主优先通过 `wake()` 恢复执行，旧版使用 `wakeDriver()`，避免重复提交。
 
 宿主按会话、轮次、步骤和消息 ID，将 `session/event` 中的 `user/message` 与 `agent/assistant-stream` 的首次 `start` 对应。模型重试或工具调用后的后续步骤不重复触发通知。升级 DSH 时须复核这些接口。
 
@@ -127,6 +127,8 @@
 [ContextMap](../src/shared/contract/context.d.ts) 仅提供事件关联的资源。会话事件中的轮次、步骤和尝试与嵌套对象引用一致。会话的 `kind` 区分独立会话和项目会话。只读事件禁止改写事件内容和投递消息，允许通知和共享变量操作。
 
 [宿主服务](../src/host/platform/catalogs.ts)读取命令描述并根据成员关系确定所属项目。成员增删事件仅提供关联会话标识。项目关闭事件仅提供项目摘要。
+
+项目根目录在 DSH 0.4 中由 `workspaceRegistry.environments.mainDirectory(defaultEnvironmentId)` 提供，旧版读取 `Workspace.path`。会话工作目录独立于项目根目录：使用 `host()` 或过渡版的 `environment()` 判断是否远程，远程时 `cwd` 为空；只有 `get()` 的旧版按本地目录读取。
 
 `ctx.get_run().hook.workspace` 指向脚本所在工作区。`ctx.get_workspace()` 指向工作区、绑定或编辑事件涉及的目标工作区。宿主仅允许当前调用读取这两个工作区的目录。
 
@@ -166,7 +168,9 @@ DSH rc.4 不提供会话删除通知。持久化服务就绪后，仅当查询�
 
 用户选择 **在 DSH 中打开** 时，客户端通过 `workspaces.create({path})` 和 `uiWorkspace.openWorkspace(workspaceId)` 打开原生工作区，沿用会话沙箱。
 
-[应用按钮](../src/client/platform/native.tsx)使用 `sidebar.right.tab.files.actions` 和 `sidebar.right.tab.document.actions` 中的 `open-in-app` 组件。[文件菜单](../src/client/menus/register.ts)使用 `contextMenus` 和 `contextMenu.button`，导出使用 `fileActions`。预览和引用分别使用 `open-in-app.file` 和 `reference.file`，操作对象为打开菜单时的会话。
+[应用按钮](../src/client/platform/native.tsx)使用 `sidebar.right.tab.files.actions` 和 `sidebar.right.tab.document.actions` 中的 `open-in-app` 组件。[文件菜单](../src/client/menus/register.ts)使用 `contextMenus` 和 `contextMenu.button`，导出使用 `fileActions`。预览和引用分别使用 `open-in-app.file` 和 `reference.file`，操作对象为打开菜单时的会话。旧版缺少 `reference.file` 时，确认会话绑定未变后调用输入框的 `addReferences` 或 `addFiles` 插入引用，保留原草稿。原生动作已禁用时不走回退。
+
+[原生组件适配](../src/client/platform/native.tsx)优先使用宿主的终端图标和菜单搜索。旧版改用列表图标，在没有原生搜索框的菜单内补充搜索输入，供事件选择和调试筛选共用。
 
 [客户端入口](../src/client/index.ts)注册 `sidebar.panellist` 和 `main`。[桌面布局](../src/client/styles/index.ts)使用 `data-window-drag`、`data-window-drag-exclude` 和 `--dsh-frame-top-clearance` 保留窗口拖动区域。禁用动画的样式仅作用于插件界面和弹窗。
 
@@ -200,6 +204,6 @@ DSH rc.4 不提供会话删除通知。持久化服务就绪后，仅当查询�
 | 绑定与运行状态截图 | `DSH_CAPTURE=1 npm run test:browser -- --hook-images` |
 | 完整检查 | `npm run check`（类型、构建、宿主测试、模板与链接） |
 
-[浏览器脚本](../scripts/browser.mjs) 使用临时 HOME、共享测试台缓存的 CLI 和[本地模型](../tests/browser/fixtures/model.mjs)。`DSH_WEB_CLI` 指定 CLI，`DSH_BROWSER` 指定浏览器通道。`--debug-filters` 搭配 `DSH_CAPTURE=1` 保存工作台与调试界面截图。验证实际安装包时，用 `npm pack --silent` 生成包并通过 `DSH_TEST_PACKAGE` 指定路径。发布需单独批准。
+[浏览器脚本](../scripts/browser.mjs) 使用临时 HOME、共享测试台缓存的 CLI 和[本地模型](../tests/browser/fixtures/model.mjs)。CLI 依次采用 `DSH_WEB_CLI`、测试台传入的 `DSH_CLI` 和 `dshTest.webVersions` 的上界，浏览器优先采用 `BROWSER_EXECUTABLE` 指定的可执行文件，否则使用 `DSH_BROWSER` 指定的通道。`--debug-filters` 搭配 `DSH_CAPTURE=1` 保存工作台与调试界面截图。验证实际安装包时，用 `npm pack --silent` 生成包并通过 `DSH_TEST_PACKAGE` 指定路径。发布需单独批准。
 
 若 `dsh-plugin-tools` 0.1.0 为 `pnpm remove` 传入 pnpm 10.30.3 不接受的 `--ignore-scripts`，仅在该次兼容检查的临时 PATH 适配器中将 remove 的参数改为 `--config.ignore-scripts=true`，保留原退出码。独立浏览器流程用 `npm_config_ignore_scripts=true`。

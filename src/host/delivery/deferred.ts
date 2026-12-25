@@ -37,7 +37,10 @@ export class DeferredSubmissions {
           try { commit() } catch (error) { this.warn(error) }
         }
         if (wake && current() && !signal.aborted && agent.status==='idle' &&
-            (agent.inbox.nextTurn.some(canWake)||agent.inbox.nextStep.some(canWake))) agent.wakeDriver?.()
+            (agent.inbox.nextTurn.some(canWake)||agent.inbox.nextStep.some(canWake))) {
+          const resume=agent.wake??agent.wakeDriver
+          resume?.call(agent)
+        }
       }
     } finally {
       if (current()) this.release(agent)

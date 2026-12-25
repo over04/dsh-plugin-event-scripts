@@ -2,7 +2,7 @@
 
 [![DSH Desktop 和 Web](https://img.shields.io/badge/%E5%B9%B3%E5%8F%B0-Desktop%20%2F%20Web-2563eb)](#功能)
 [![Git 安装](https://img.shields.io/badge/%E5%AE%89%E8%A3%85-Git-047857)](#git-安装)
-[![DSH 0.3.0-rc.4](https://img.shields.io/badge/DSH-0.3.0--rc.4-6d28d9)](docs/compatibility.md)
+[![DSH >=0.2.2-rc.5 <=0.4.0-alpha.1](https://img.shields.io/badge/DSH-%3E%3D0.2.2--rc.5%20%3C%3D0.4.0--alpha.1-6d28d9)](docs/compatibility.md)
 
 DSH 事件脚本支持在 Desktop 和 Web 中使用 TypeScript 处理输入、消息和模型用量事件。工作台提供脚本编辑、模拟测试、验收和运行记录查询功能。
 

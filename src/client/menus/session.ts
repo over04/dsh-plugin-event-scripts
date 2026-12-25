@@ -1,10 +1,22 @@
+import { leaf } from '../../shared/path.js'
 import { plugin } from '../../shared/protocol.js'
 import type { Studio } from '../state/studio.js'
 import { kind, pathOf } from './types.js'
 import type { Action, SessionScope, MenuScope } from '../platform/menus.js'
 
-// Delegate to the native rc.4 file providers. They own permission checks, file addresses,
-// reference formatting and draft focus. Resolve on selection, not on every local right-click.
+// 旧版没有 reference.file 菜单，使用与原生文件拖入相同的草稿接口。
+function appendReference(scope: SessionScope, ctx: unknown, path: string, label: string) {
+  if (/[\x00-\x1f\x7f-\x9f"]/u.test(path)) throw Error('文件路径无法引用')
+  const ref = /\s/u.test(path) ? `@"${path}"` : `@${path}`
+  const reference = {source:'reference', appearance:'file', ref, label, clipboardText:ref} as const
+  const input = scope.conversation.input.for(ctx)
+  const added = input.addReferences ? input.addReferences([reference]) : input.addFiles?.([reference], [])
+  if (!added) throw Error('当前草稿不可编辑')
+  scope.layout.selectPanel(null)
+  input.focus()
+}
+
+// 在执行时解析原生菜单，仍以打开菜单时的会话绑定为准。
 export function registerSessionActions(ctx: MenuScope, scope: SessionScope, studio: Studio) {
   const menus = ctx.contextMenus
   const current = () => scope.uiSession.adapter.current.getSnapshot().key
@@ -24,7 +36,11 @@ export function registerSessionActions(ctx: MenuScope, scope: SessionScope, stud
             await menu.ready
             if (lifetime.signal.aborted) return
             const target = menu.source.getSnapshot().find(a => a.id === action)
-            if (!target || target.disabled || current() !== sessionId || scope.sessions.binding(sessionId) !== binding) {
+            if (target?.disabled || current() !== sessionId || scope.sessions.binding(sessionId) !== binding) {
+              throw Error('当前会话的文件操作不可用')
+            }
+            if (!target) {
+              if (chat) return appendReference(scope, binding.ctx, path, leaf(item.path))
               throw Error('当前会话的文件操作不可用')
             }
             scope.layout.selectPanel(null)
@@ -32,7 +48,7 @@ export function registerSessionActions(ctx: MenuScope, scope: SessionScope, stud
           } finally { menu.dispose() }
         },
       })
-      return chat ? [{...native('reference.file/addToChat','添加到对话','reference.addToChat'),separatorBefore:true}] : [
+      return chat ? [{...native('reference.file/addToChat','添加到对话',`${kind}.add`),separatorBefore:true}] : [
         native('open-in-app.file/sidebar','在侧边栏打开','open-in-app.sidebar'),
         native('open-in-app.file/float','在浮窗中打开','open-in-app.float'),
       ]

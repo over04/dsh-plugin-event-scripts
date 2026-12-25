@@ -14,10 +14,19 @@ interface FileActions {
   canSaveAs: boolean
   save(source: {url:string; name:string; read(signal: AbortSignal): Promise<Blob>}, mode:'download'|'saveAs'): Promise<{status:'requested'} | {status:'cancelled'} | {status:'saved'; path:string}>
 }
+interface DraftReference {
+  source: 'reference'; ref: string; label: string; appearance: 'file'; clipboardText: string
+}
+interface DraftInput {
+  addReferences?(refs: DraftReference[]): boolean
+  addFiles?(refs: DraftReference[], attachments: string[]): boolean
+  focus(): void
+}
 export interface SessionScope extends Scope {
   uiSession: {adapter:{current:{getSnapshot():{key?: string}}}}
   layout: {selectPanel(id:null):void}
-  sessions: {binding(id:string):unknown}
+  sessions: {binding(id:string):{ctx:unknown} | undefined}
+  conversation: {input: {for(ctx:unknown): DraftInput}}
 }
 export interface MenuScope extends Scope {
   contextMenus: {
@@ -28,5 +37,5 @@ export interface MenuScope extends Scope {
     register(options:{ id:string; target:string; order:number; resolve(item:Item, signal:AbortSignal): Action[] | Promise<Action[]> }): () => void
   }
   inject(keys:['fileActions'], ready:(scope:Scope & {fileActions: FileActions}) => void): void
-  inject(keys:['uiSession','sessions','layout'], ready:(scope:SessionScope) => void): void
+  inject(keys:['uiSession','sessions','layout','conversation'], ready:(scope:SessionScope) => void): void
 }

@@ -40,9 +40,15 @@ test('首步纯拦截后唤醒剩余脚本消息，派生输入仍跳过脚本',
   await Promise.resolve()
   assert.equal(wakes,1)
   assert.deepEqual((await pre([child],2)).messages,[child])
-  agent.inbox.nextTurn.length=0
-  await pre([message('other')],3)
+  let publicWakes=0
+  agent.wake=function(){assert.equal(this,agent);publicWakes++}
+  await pre([message('next')],3)
   await Promise.resolve()
+  assert.equal(publicWakes,1)
+  agent.inbox.nextTurn.length=0
+  await pre([message('other')],4)
+  await Promise.resolve()
+  assert.equal(publicWakes,1)
   assert.equal(wakes,1)
 })
 

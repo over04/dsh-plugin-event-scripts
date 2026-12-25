@@ -22,6 +22,9 @@
 .es-head strong { flex:1; font-size:14px; font-weight:550; white-space:nowrap }
 .es-workbench .es-icon, .es-modal .es-icon { flex: none; width: 28px; height:28px; min-width:0; padding:0; color:var(--es-muted) }
 .es-search, .es-filename { min-width:0; position: relative }
+.es-menu-search { order:-1; flex:none; position:sticky; top:0; z-index:1; padding:4px; background:var(--dsw-alias-bg-base) }
+.es-menu-search > span { width:100% }
+.es-menu-search [role=status] { padding:8px; color:var(--dsw-alias-label-secondary) }
 .es-grid .es-search { margin: 0 10px 10px }
 .es-search > span, .es-fields label > span, .es-event > span, .es-event > div, .es-modal button.es-picker { width: 100%; min-width:0 }
 .es-search input { padding-right:22px; font-size:13px; min-width:0 }

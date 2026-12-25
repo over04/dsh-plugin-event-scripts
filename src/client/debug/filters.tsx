@@ -1,4 +1,4 @@
-import { React, ui } from '../platform/native.js'
+import { React, SearchMenu, ui } from '../platform/native.js'
 import type { Choice, Choices, Filters, useFilterIndex } from './directory.js'
 
 const batchSize = 32
@@ -41,7 +41,7 @@ function FilterMenu({name,choices,value,parent,choose}: {
       <span>{item.label}</span>{item.hint && <small>{item.hint}</small>}
     </span>,
   }))
-  return <ui.Menu open={open} autoFocus portal dense listClassName="es-menu es-filter-menu" maxVisibleRows={8}
+  return <SearchMenu open={open} autoFocus portal dense listClassName="es-menu es-filter-menu" maxVisibleRows={8}
     selectedId={value} onClose={close} items={items}
     footer={matches.length > limit ? [{id:moreId,label:'显示更多'}] : undefined}
     onSelect={id => {

@@ -10,7 +10,11 @@ export interface Require {
 }
 export function bind(require: Require) {
   React = require('react')
-  ui = require('@deepseek-ai/dsh-client-ui-primitives')
+  const primitives = require('@deepseek-ai/dsh-client-ui-primitives')
+  // 0.2.2-rc.5 未导出终端图标，调试页和菜单共用旧版的列表图标。
+  ui = primitives.IconTerminalOutlineRegular !== undefined ? primitives : {
+    ...primitives, IconTerminalOutlineRegular: primitives.IconListPenOutlineRegular,
+  }
 }
 
 const slot = (directory: boolean) => `sidebar.right.tab.${directory ? 'files' : 'document'}.actions`
@@ -53,6 +57,35 @@ export function Search({ value, onChange, label }: { value: string; onChange(val
   </div>
 }
 
+type MenuProps = ReactAPI.ComponentProps<typeof Primitives.Menu>
+
+// 旧版 Menu 忽略 search，但仍会把 children 放进菜单的滚动区。
+function LegacySearch({search,items,onSelect}: MenuProps) {
+  const marker = React.useRef<HTMLDivElement>(null)
+  const [needed, setNeeded] = React.useState(false)
+  React.useLayoutEffect(() => {
+    const menu = marker.current?.closest('.es-menu')
+    setNeeded(!!menu && !menu.querySelector('input'))
+  }, [])
+  if (!search) return null
+  const first = items?.[0]
+  return <div className="es-menu-search" ref={marker} hidden={!needed}>
+    {needed && <ui.Input type="search" autoFocus aria-label={search.label} placeholder={search.label}
+      value={search.value} onChange={e => search.onChange(e.target.value)}
+      onKeyDown={e => {
+        if (e.key === 'Home' || e.key === 'End') e.stopPropagation()
+        if (e.key !== 'Enter' || e.nativeEvent.isComposing) return
+        e.preventDefault()
+        if (first && !('type' in first) && !first.disabled) onSelect?.(first.id)
+      }} />}
+    {needed && !items?.length && <div role="status">{search.emptyMessage}</div>}
+  </div>
+}
+
+export function SearchMenu(props: MenuProps) {
+  return <ui.Menu {...props}>{props.search && <LegacySearch {...props}/>}</ui.Menu>
+}
+
 export interface Option { id: string; label: string; danger?: boolean }
 export function Picker({ label, value, options, onChoose, filter, wide, more }: {
   label: string; value?: string; options: Option[]; onChoose(id: string): void; filter?: boolean; wide?: boolean; more?: boolean
@@ -61,7 +94,7 @@ export function Picker({ label, value, options, onChoose, filter, wide, more }: 
   const [query, setQuery] = React.useState('')
   const close = () => { setOpen(false); setQuery('') }
   const selected = options.find(i => i.id === value)?.label
-  return <ui.Menu open={open} portal dense autoFocus listClassName="es-menu" align={more ? 'end' : 'start'} minWidthFromAnchor={wide}
+  return <SearchMenu open={open} portal dense autoFocus listClassName="es-menu" align={more ? 'end' : 'start'} minWidthFromAnchor={wide}
     selectedId={value} onClose={close} onSelect={item => { close(); onChoose(item) }}
     search={filter ? { label:'搜索事件', clearLabel:'清空搜索', value:query, onChange:setQuery, emptyMessage:'没有匹配的事件' } : undefined}
     items={options.filter(item => `${item.label} ${item.id}`.toLowerCase().includes(query.trim().toLowerCase()))}

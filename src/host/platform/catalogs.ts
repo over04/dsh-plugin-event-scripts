@@ -12,8 +12,10 @@ export function commandCatalog(agent?:Agent,commands?:CommandService):Snapshot['
 
 export function projects(registry:Services['workspaceRegistry']):ProjectData[] {
   return (registry?.list()??[]).flatMap(raw=>{
-    const {id,title,path,sessionIds}=record(raw)
+    const {id,title,path,sessionIds,defaultEnvironmentId}=record(raw)
     if (typeof id!=='string'||!Array.isArray(sessionIds)) return []
-    return [{id,name:str(title),path:str(path),members:sessionIds.filter((v):v is string=>typeof v==='string')}]
+    const root=typeof defaultEnvironmentId==='string'
+      ? registry?.environments?.mainDirectory(defaultEnvironmentId) : path
+    return [{id,name:str(title),path:str(root),members:sessionIds.filter((v):v is string=>typeof v==='string')}]
   })
 }

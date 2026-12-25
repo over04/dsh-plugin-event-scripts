@@ -10,7 +10,7 @@ import { registerSessionActions } from './session.js'
 
 export function registerFileMenus(ctx:MenuScope, scope:PanelScope, studio:Studio) {
   const menus = ctx.contextMenus
-  ctx.inject(['uiSession','sessions','layout'], session => registerSessionActions(ctx,session,studio))
+  ctx.inject(['uiSession','sessions','layout','conversation'], session => registerSessionActions(ctx,session,studio))
   const icons = {edit:ui.IconEditOutlineRegular, trash:ui.IconTrashOutlineRegular, add:ui.IconPlusOutlineRegular,
     folder:ui.IconFolderOpenOutlineRegular, debug:ui.IconTerminalOutlineRegular, copy:ui.IconCopyOutlineRegular}
   for (const [key,Icon] of Object.entries(icons)) {

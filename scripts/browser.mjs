@@ -8,14 +8,16 @@ import { dirname, join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { chromium } from 'playwright'
 import sharp from 'sharp'
+import manifest from '../package.json' with { type: 'json' }
 import { fixture } from '../tests/browser/fixtures/model.mjs'
 import { run } from '../tests/browser/run.mjs'
 
 const project = resolve(import.meta.dirname,'..')
 const root = await realpath(tmpdir())
 const cwd = await mkdtemp(join(root, 'event-scripts-browser-'))
-const runtime = process.env.DSH_WEB_CLI || join(homedir(), '.dsh-plugin-tools', 'runtimes', 'cli',
-  `${process.platform}-${process.arch}-node${process.versions.node}`, '0.3.0-rc.4/node_modules/@deepseek-ai/dsh/lib/bin.js')
+const runtime = process.env.DSH_WEB_CLI || process.env.DSH_CLI || join(homedir(), '.dsh-plugin-tools', 'runtimes', 'cli',
+  `${process.platform}-${process.arch}-node${process.versions.node}`, manifest.dshTest.webVersions.at(-1),
+  'node_modules/@deepseek-ai/dsh/lib/bin.js')
 const mock = await fixture(process.argv.includes('--debug-filters') ? '今日工作计划' : undefined)
 const env = { PATH:process.env.PATH, LANG:'zh_CN.UTF-8', HOME:cwd, USERPROFILE:cwd, DSH_HOME:join(cwd,'dsh'), DEEPSEEK_BASE_URL:mock.origin+'/anthropic',
   CI:'1', DEEPSEEK_API_KEY:'local-ui-fixture-only', npm_config_manage_package_manager_versions:'false', npm_config_ignore_scripts:'true' }
@@ -43,7 +45,9 @@ try {
     child.stdout.on('data',read); child.stderr.on('data',read)
     child.once('exit', () => {clearTimeout(timer); reject(Error('DSH exit'))})
   })
-  browser = await chromium.launch({channel:process.env.DSH_BROWSER || 'chrome', headless:true})
+  browser = await chromium.launch(process.env.BROWSER_EXECUTABLE
+    ? {executablePath:resolve(process.env.BROWSER_EXECUTABLE), headless:true}
+    : {channel:process.env.DSH_BROWSER || 'chrome', headless:true})
   page = await browser.newPage({locale:'zh-CN',viewport:{width:1400,height:880}})
   page.setDefaultTimeout(6000)
   const errors = []

@@ -94,7 +94,7 @@ export function listen(ctx:AgentEvents,runtime:Runtime,warn:(error:unknown)=>voi
     if (!active||signal.aborted) return decision
     const empty=dropped>0&&!accepted.size&&input.messages.every(userMessage)
     // A cleared first step parks rc.4, even if accepted replacements remain in the inbox.
-    const wake=empty && step===1 && !!agent.wakeDriver
+    const wake=empty && step===1 && !!(agent.wake??agent.wakeDriver)
     if (staged.length || wake) deferred.schedule(agent,{signal,commits:staged,wake})
     if (empty) return {...decision,messages:[]}
     if (accepted.size) pending.set(sessionId,{turn,step,ids:accepted,messages:[]})

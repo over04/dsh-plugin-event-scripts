@@ -17,6 +17,7 @@ export interface Agent {
   status: 'idle' | 'running'
   inbox: { nextTurn: readonly Message[]; nextStep: readonly Message[] }
   whenIdle(): Promise<void>
+  wake?: () => void
   wakeDriver?: () => void
 }
 interface Step {
@@ -58,9 +59,16 @@ export interface AttachmentService {
 export type Services = {
   sandbox?:import('../isolation/process.js').ProcessSandbox
   attachments?:AttachmentService
-  workingDirectory?:{get(session:SessionLog):string;host(session:SessionLog):unknown}
+  workingDirectory?:{
+    get(session:SessionLog):string
+    environment?(session:SessionLog):unknown
+    host?(session:SessionLog):unknown
+  }
   commands?:CommandService
-  workspaceRegistry?:{list():readonly unknown[]}
+  workspaceRegistry?:{
+    list():readonly unknown[]
+    environments?:{mainDirectory(id:string):string}
+  }
   agents?:{get(id:string):Agent|undefined}
   llm?:{
     listProviders():unknown[]
